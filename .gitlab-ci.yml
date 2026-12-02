@@ -1,0 +1,31 @@
+# =============================================================
+# CI hydro-backend-tests. СТАТУС: ЧЕРНОВИК - ТРИГГЕРЫ НЕ СОГЛАСОВАНЫ.
+# Решение D-2026-11-19: пайплайн НЕ включается до явного согласования
+# с владельцем. Всё содержимое закомментировано намеренно.
+# Модель прогонов: тесты гоняются в образе evoscada_docker/sdku_test_tools:<semver>
+# над чекаутом этого репозитория (репо НЕ пакуется).
+# Согласовать: события/расписание прогонов, наборы (integration/system/scenario),
+# источник кред стенда (GitLab CI variables), версию образа тулзов.
+# =============================================================
+#
+# variables:
+#   SDKU_TOOLS_IMAGE: "evoscada_docker/sdku_test_tools:0.1.0"
+#
+# stages:
+#   - test
+#
+# integration:
+#   stage: test
+#   image: $SDKU_TOOLS_IMAGE
+#   script:
+#     - python -m pytest integr_hydro_calc_tests -m integration -q
+#   rules:
+#     - if: $CI_PIPELINE_SOURCE == "schedule"
+#
+# system:
+#   stage: test
+#   image: $SDKU_TOOLS_IMAGE
+#   script:
+#     - python -m pytest system_tests -m system -q
+#   rules:
+#     - if: $CI_PIPELINE_SOURCE == "schedule"
