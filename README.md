@@ -11,10 +11,10 @@ hydro-backend-tests/
 ├── conftest.py                    общий conftest: конфиг-движок, маркеры, Allure, --case
 ├── configs/                       конфиги-варианты проверок (датаклассы, *_CONFIG)
 │   ├── base.py                    BaseCaseConfig, действия, точки контроля
-│   └── <вид>/<тема>.py            integration/hydro_calc, integration/hydro_mod_hist, system
+│   └── <вид>/<алгоритм>.py            integration/hydro_calc, integration/hydro_mod_hist, system
 ├── scenarios/                     сценарии тем (действия + проверки, allure-шаги)
 │   ├── runner.py                  общий раннер действий и точек контроля
-│   └── <вид>/<тема>.py            hydro_calc, hydro_mod_hist, system
+│   └── <вид>/<алгоритм>.py            hydro_calc, hydro_mod_hist, system
 ├── models/                        доменные модели сообщений и ответов API
 ├── constants/                     тайминги, константы стенда (без магических чисел)
 ├── utils/                         доменные утилиты (asserts, парсеры)
@@ -41,22 +41,24 @@ hydro-backend-tests/
 
 ## Написание тестов: конфиг → сценарий → тест
 
-Похожие проверки пишутся заполнением конфига: один объект `*_CONFIG` = один
-вариант проверки; тест с аннотацией типа конфига автоматически параметризуется
-всеми вариантами (правок каркаса не требуется).
+Похожие проверки пишутся заполнением конфига теста: один объект `*_CONFIG` = один
+независимый прогон проверки со своими данными; тест с аннотацией конкретного класса
+конфига автоматически получает все конфиги этого класса.
 
-1. Конфиг (`configs/<вид>/<тема>.py`): наследник `BaseCaseConfig` - входные
+1. Конфиг (`configs/<вид>/<алгоритм>.py`): наследник `BaseCaseConfig` - входные
    данные, действия (`WriteTag`, `ImitateTimeline`), точки контроля
    (`ExpectedTagValue`, `ExpectedTagChange`), `case_conflu` (ID кейса каталога),
    тайминги (`wait_timeout_s`), `skip_reason`.
-2. Сценарий (`scenarios/<вид>/<тема>.py`): функция `run_<тема>_check` с
+2. Сценарий (`scenarios/<вид>/<алгоритм>.py`): функция `run_<алгоритм>_check` с
    allure-шагами; действия/ожидания - из конфига и констант (`scenarios.runner`).
-3. Тест (`<вид>_tests/test_<тема>.py`): `def test_<что>_при_<условии>(config: <Тип>)` -
+3. Тест (`<вид>_tests/test_<алгоритм>.py`): `def test_<что>_при_<условии>(config: <Тип>)` -
    только вызов сценария; маркеры `case_conflu` и уровневые проставляются
    автоматически.
 
-Имена тем в тройке файлов совпадают; `suite_name` варианта - snake_case и
-уникально.
+Имена алгоритмов во всех файлах совпадают; `config_name` конфига уникально среди всех конфигов. 
+В файле конфигов алгоритма задаются константы
+`ALGORITHM_TITLE` и `ALGORITHM_NAME` (имя модуля алгоритма в коде бэкенда `LuDiffQAlg`) -
+они попадают в отчёт Allure, чтобы бэкендер сразу видел алгоритм.
 
 ## Документация
 
@@ -76,7 +78,7 @@ pytest system_tests -m system -q                          # системные
 pytest -m scenario -q                                     # сценарные (E2E)
 pytest -q                                                 # все виды
 pytest --case HY-CALC-014 -q                              # все тесты кейса каталога
-pytest integr_hydro_calc_tests/test_<тема>.py::test_<имя>[suite_name] -q   # один вариант
+pytest integr_hydro_calc_tests/test_<алгоритм>.py::test_<имя>[suite_name] -q   # один тест
 ```
 
 ## Конфигурация и секреты

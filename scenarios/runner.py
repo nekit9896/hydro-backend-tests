@@ -1,8 +1,8 @@
 """Сценарий-раннер: исполнение действий конфига и подтверждение точек контроля.
 
-Общие механики тем: конфиг описывает действия (WriteTag, ImitateTimeline) и
+Общие механики тестирования алгоритмов: конфиг описывает действия (WriteTag, ImitateTimeline) и
 ожидаемые результаты (ExpectedTagValue, ExpectedTagChange) - раннер исполняет
-их значениями из конфига. Сценарии тем оборачивают вызовы в allure-шаги и
+их значениями из конфига. Сценарии тестов алгоритмов оборачивают вызовы в allure-шаги и
 добавляют доменные проверки. Ожидания - polling; таймаут - WaitTimeoutError с описанием неподтверждённой точки контроля.
 """
 
@@ -30,7 +30,7 @@ async def run_case(
     hmi: HmiClient,
     hotlink: Optional[HotlinkClient] = None,
 ) -> None:
-    """Исполняет действия варианта и подтверждает его точки контроля."""
+    """Исполняет действия конфига и подтверждает его точки контроля."""
     await execute_actions(config.actions, hmi=hmi, hotlink=hotlink)
     await verify_expected(config.expected, hmi=hmi, hotlink=hotlink, default_timeout_s=config.wait_timeout_s)
 
@@ -54,7 +54,7 @@ async def execute_action(
 ) -> None:
     """Исполняет одно действие: разовую запись тега либо имитацию во времени."""
     if isinstance(action, WriteTag):
-        logger.debug("Действие WriteTag", tag=action.tag, value=action.value)
+        logger.info("Действие WriteTag", tag=action.tag, value=action.value)
         hmi.set(action.tag, action.value)
         return
     if isinstance(action, ImitateTimeline):
@@ -120,7 +120,7 @@ async def await_tag_change(
 
 async def _imitate_timeline(action: ImitateTimeline, *, hmi: HmiClient) -> None:
     """Имитирует шаги timeline: значение удерживается duration_s с переотправкой."""
-    logger.debug("Действие ImitateTimeline", tag=action.tag, steps=len(action.steps))
+    logger.info("Действие ImitateTimeline", tag=action.tag, steps=len(action.steps))
     for step in action.steps:
         await _hold_value(hmi, action.tag, step, resend_interval_s=action.resend_interval_s)
 

@@ -1,4 +1,4 @@
-"""Базовые сущности конфиг-движка: варианты проверок, действия, точки контроля"""
+"""Базовые сущности конфиг-движка: конфиги тестов, действия, точки контроля"""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Optional, Tuple
 
-SUITE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
-"""suite_name варианта: snake_case, уникален в пределах registry конфигов."""
+CONFIG_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
+"""config_name конфига теста уникален среди всех конфигов."""
 
 CASE_ID_PATTERN = re.compile(r"^HY-(CALC|HIST|SYS)-\d{3}$")
 """ID кейса каталога тест-планов: HY-CALC-NNN / HY-HIST-NNN / HY-SYS-NNN."""
@@ -42,7 +42,7 @@ class TimedValue:
     duration_s: float = 0.0
 
     def __post_init__(self) -> None:
-        """Проверяет положительную длительность шага (дословно: duration_s > 0)."""
+        """Проверяет положительную длительность шага."""
         if self.duration_s <= 0:
             raise ValueError(f"TimedValue: duration_s должен быть > 0, получено {self.duration_s}")
 
@@ -116,13 +116,13 @@ class ExpectedTagChange(ExpectedResult):
 
 @dataclass(frozen=True)
 class BaseCaseConfig:
-    """Базовый конфиг варианта проверки; варианты тем - наследники со своими полями.
+    """Базовый конфиг теста; конкретные конфиги - наследники со своими полями.
 
-    Один объект *_CONFIG = один вариант исполнения проверки. Кейс каталога
-    (case_conflu) может группировать несколько тестов/вариантов.
+    Один объект *_CONFIG = один независимый прогон проверки со своими данными.
+    Кейс каталога (case_conflu) может группировать несколько тестов и конфигов.
     """
 
-    suite_name: str
+    config_name: str
     case_conflu: Tuple[str, ...]
     description: str
     actions: Tuple[Action, ...] = ()
@@ -131,11 +131,11 @@ class BaseCaseConfig:
     skip_reason: Optional[str] = None
 
     def __post_init__(self) -> None:
-        """Проверяет suite_name, case_conflu, description и wait_timeout_s."""
-        if not SUITE_NAME_PATTERN.match(self.suite_name or ""):
+        """Проверяет config_name, case_conflu, description и wait_timeout_s."""
+        if not CONFIG_NAME_PATTERN.match(self.config_name or ""):
             raise ValueError(
-                f"BaseCaseConfig: suite_name должен быть snake_case ({SUITE_NAME_PATTERN.pattern}), "
-                f"получено {self.suite_name!r}"
+                f"BaseCaseConfig: config_name должен быть snake_case ({CONFIG_NAME_PATTERN.pattern}), "
+                f"получено {self.config_name!r}"
             )
         if not self.case_conflu:
             raise ValueError("BaseCaseConfig: case_conflu не может быть пустым")

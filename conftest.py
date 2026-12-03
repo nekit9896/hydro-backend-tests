@@ -1,13 +1,13 @@
 """Корневой conftest каркаса автотестов гидроуклона.
 
-Собирает generic-обвязки `sdku_test_tools.fixtures` и обеспечивает механику
-каркаса: автоподхват конфигов-вариантов, авто-маркировку уровней, группировку
-Allure, фильтр по кейсам каталога (`--case`). Слои и конвенции -
-`docs/architecture.md`. Вид-специфичные фикстуры - в conftest тестовых директорий.
+Собирает обвязки sdku_test_tools.fixtures и обеспечивает механику каркаса:
+автоподхват конфигов тестов, авто-маркировку уровней, группировку Allure,
+фильтр по кейсам каталога (--case).
 """
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
@@ -18,7 +18,7 @@ from sdku_test_tools.fixtures.env_fixtures import make_env_fixture
 from sdku_test_tools.fixtures.slots import cleanup_slot, health_check_slot
 
 CONFIGS_PACKAGE = "configs"
-"""Пакет конфигов-вариантов; сканируется рекурсивно при старте сессии."""
+"""Пакет конфигов тестов; сканируется рекурсивно при старте сессии."""
 
 _LEVEL_MARKER_BY_DIR: Dict[str, str] = {
     "integr_hydro_calc_tests": "integration",
@@ -52,21 +52,20 @@ def cleanup() -> None:
 
 @pytest.fixture(autouse=True)
 def allure_hierarchy(request: pytest.FixtureRequest) -> None:
-    """Группирует вариант в Allure: вид тестов → тема → кейс → имя варианта."""
+    """Группирует прогон в Allure: вид тестов → алгоритм → кейс → имя конфига."""
     parent_suite = _parent_suite_of(request.node)
     if parent_suite is None:
         return
     config = _param_config(request)
     if config is None:
-        apply_hierarchy(request.node, parent_suite=parent_suite, suite=_theme_of(request.node))
+        apply_hierarchy(request.node, parent_suite=parent_suite, suite=_algorithm_of(request.node))
         return
-    theme = type(config).__module__.rsplit(".", 1)[-1]
     apply_hierarchy(
         request.node,
         parent_suite=parent_suite,
-        suite=theme,
+        suite=_algorithm_label(config),
         story=", ".join(config.case_conflu),
-        parameter=config.suite_name,
+        parameter=config.config_name,
     )
 
 
@@ -81,12 +80,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Сканирует пакет конфигов до сборки тестов (автоподхват вариантов)."""
+    """Сканирует пакет конфигов до сборки тестов (автоподхват конфигов)."""
     discover_configs(CONFIGS_PACKAGE)
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    """Параметризует тесты конфигами-вариантами по аннотации типа аргумента."""
+    """Привязывает к тесту конфиги тестов по аннотации типа аргумента."""
     parametrize_by_annotation(metafunc)
 
 
@@ -136,14 +135,24 @@ def _parent_suite_of(node: pytest.Item) -> Optional[str]:
     return None
 
 
-def _theme_of(node: pytest.Item) -> str:
-    """Имя темы теста: stem модуля без префикса test_ (для тестов без конфига)."""
+def _algorithm_of(node: pytest.Item) -> str:
+    """Имя алгоритма для теста без конфига: имя файла теста без префикса test_."""
     stem = Path(str(node.path)).stem
     return stem.removeprefix("test_")
 
 
+def _algorithm_label(config: Any) -> str:
+    """Имя тестируемого алгоритма для отчёта"""
+    module = sys.modules.get(type(config).__module__)
+    title = getattr(module, "ALGORITHM_TITLE", "")
+    name = getattr(module, "ALGORITHM_NAME", "")
+    if title and name:
+        return f"{title} ({name})"
+    return title or name or type(config).__module__.rsplit(".", 1)[-1]
+
+
 def _param_config(request: pytest.FixtureRequest) -> Optional[Any]:
-    """Возвращает конфиг-вариант из параметризации теста."""
+    """Возвращает конфиг теста из параметризации теста."""
     callspec = getattr(request.node, "callspec", None)
     if callspec is None:
         return None
