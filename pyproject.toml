@@ -15,6 +15,26 @@ dependencies = [
 ]
 
 
+[tool.black]
+line-length = 120
+target-version = ["py312"]
+
+[tool.isort]
+profile = "black"
+line_length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["integr_hydro_calc_tests", "integr_hydro_mod_hist_tests", "system_tests"]
+pythonpath = ["."]
+markers = [
+    "case_conflu: ID кейса каталога тест-планов (HY-CALC/HY-HIST/HY-SYS-NNN); проставляется автоматически из конфига теста",
+    "integration: интеграционный тест - один микросервис гидроуклона и его базы данных/очереди; проверяем запрос → ответ микросервиса; назначается по директории",
+    "system: системный тест - связка микросервисов гидроуклона: цепочка данных от сервиса к сервису; назначается по директории",
+    "scenario: сценарный/E2E тест-; назначается по директории",
+]
+empty_parameter_set_mark = "skip"
+
+
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
 build-backend = "poetry.core.masonry.api"
