@@ -27,6 +27,7 @@ class WriteTag(Action):
 
     tag: str = ""
     value: Any = None
+    invalid: bool = False
 
     def __post_init__(self) -> None:
         """Проверяет, что тег задан."""
