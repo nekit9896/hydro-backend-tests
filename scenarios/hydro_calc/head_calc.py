@@ -20,7 +20,7 @@ from utils.helpers import head_calc_helpers as helpers
 from utils.helpers.asserts import SoftAssertions, StepCheck
 
 
-def run_head_calc_check(case: HeadCalcCase, *, hmi: HmiClient, hotlink: HotlinkClient, case_context) -> None:
+def run_head_calc_check(case: HeadCalcCase, *, hotlink: HotlinkClient, case_context) -> None:
     """Проверяет расчет напора: запись входов по одной и сверка каждого пересчета с формулой.
 
     После каждой записи ждем ее пересчет - промежуточный или итоговый.
@@ -35,7 +35,8 @@ def run_head_calc_check(case: HeadCalcCase, *, hmi: HmiClient, hotlink: HotlinkC
                 lines.append(f"После записи {step.action.tag}: {check.calc_text}")
         allure.attach("\n".join(lines), name="Ожидаемый расчет", attachment_type=allure.attachment_type.TEXT)
 
-    press_tag = helpers.tag(case.object_tag, head_calc_const.ATTR_PRESS)
+        press_tag = helpers.tag(case.object_tag, head_calc_const.ATTR_PRESS)
+
     with allure.step("Выполнение действий теста из конфига и ожидание пересчетов напора"):
         recalc_records: List[Dict[str, Optional[TagValue]]] = []
         for step in recalc_steps:
