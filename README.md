@@ -34,8 +34,7 @@ hydro-backend-tests/
 
 - **Инструменты** (клиенты HTTP/WS, менеджеры соединений, generic-утилиты) -
   в отдельном репозитории `sdku-test-tools`, доставляются Docker-образом
-  **`evoscada_docker/sdku_test_tools:<semver>`** (решение D-2026-11-19:
-  wheel/PyPI-публикации нет; локально - `pip install -e ../sdku-test-tools`).
+  `evoscada-docker.<NEXUS_HOST>/sdku-test-tools:<semver> 
 - **Всё доменное** (сценарии, фикстуры, тестовые данные, конфигурация стенда,
   маркеры) - здесь.
 
@@ -60,12 +59,6 @@ hydro-backend-tests/
 `ALGORITHM_TITLE` и `ALGORITHM_NAME` (имя модуля алгоритма в коде бэкенда `LuDiffQAlg`) -
 они попадают в отчёт Allure, чтобы бэкендер сразу видел алгоритм.
 
-## Документация
-
-Карта документации проекта: **`../docs/README.md`** (тест-планы, описания
-сервисов, журнал решений). Источник истины по кейсам - `../docs/test-plans/`.
-Каждый тест помечается ID кейса из тест-плана: `@pytest.mark.case_conflu("HY-CALC-014")`.
-
 ## Запуск
 
 **Тесты запускаются только из CI/CD** (GitLab CI, проект `evoscada`).
@@ -86,9 +79,24 @@ pytest integr_hydro_calc_tests/test_<алгоритм>.py::test_<имя>[suite_n
 Переменные стенда - в `.env` (шаблон: `.env.example`). Реальные значения
 приходят из **GitLab CI variables** и в git не попадают.
 
+## GitLab CI
+
+- **`lint`** - `black --check` + `isort --check-only` + `flake8` по всему репо;
+  линт-пакеты берутся из образа тулзов (линтеры самих тулзов - в CI
+  `sdku-test-tools` при их пуше).
+- **`smoke_image`** - стыковка образа тулзов + репы тестов: пробный импорт
+  `sdku_test_tools`, `pytest --version`, `pytest --collect-only`
+
+Версия инструментов фиксируется переменной `SDKU_TEST_TOOLS_TAG` в
+`.gitlab-ci.yml` (переопределяется при ручном запуске пайплайна без правки
+файлов). Требуемые CI variables проекта: `NEXUS_HOST` (хост Nexus, из него
+строится имя образа), `EVOSCADA_DOCKER_LOGIN_RW` / `EVOSCADA_DOCKER_PASSWORD_RW`
+(креды Docker Registry Nexus; pull образа - через `DOCKER_AUTH_CONFIG`).
+
 ## Версии
 
 Все зависимости зафиксированы в `pyproject.toml` / `poetry.lock`; обновлять
 их по своей инициативе не нужно. Прогоны идут в образе
-`evoscada_docker/sdku_test_tools:<semver>` (собирается CI репозитория
-`sdku-test-tools`, см. его `Dockerfile`); этот репозиторий не пакуется.
+`evoscada-docker.<NEXUS_HOST>/sdku-test-tools:<semver>` (собирается CI
+репозитория `sdku-test-tools` в `Dockerfile`); тег образа в этом
+репозитории - `SDKU_TEST_TOOLS_TAG` в `.gitlab-ci.yml`. Этот репозиторий не пакуется.

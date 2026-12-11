@@ -1,30 +1,85 @@
 # =============================================================
-# CI hydro-backend-tests. СТАТУС: ЧЕРНОВИК - ТРИГГЕРЫ НЕ СОГЛАСОВАНЫ.
-# Решение D-2026-11-19: пайплайн НЕ включается до явного согласования
-# с владельцем. Всё содержимое закомментировано намеренно.
-# Модель прогонов: тесты гоняются в образе evoscada_docker/sdku_test_tools:<semver>
-# над чекаутом этого репозитория (репо НЕ пакуется).
-# Согласовать: события/расписание прогонов, наборы (integration/system/scenario),
-# источник кред стенда (GitLab CI variables), версию образа тулзов.
+# CI hydro-backend-tests.
+
+# Джобы:
+#   lint        black --check / isort --check-only / flake8 по всему репо;
+#               линт-пакеты - из образа тулзов;
+#   smoke_image стыковка образа тулзов + репы тестов: импорт пакета,
+#               pytest, --collect-only
+#
+# CI variables проекта (Settings -> CI/CD -> Variables):
+#   NEXUS_HOST                    общий хост Nexus (из него строится имя образа)
+#   EVOSCADA_DOCKER_LOGIN_RW      логин Docker Registry Nexus (pull образа)
+#   EVOSCADA_DOCKER_PASSWORD_RW   пароль Docker Registry Nexus (pull образа)
+# Авторизация pull образа - через DOCKER_AUTH_CONFIG.
+# Если NEXUS_HOST не задан, job падает ДО старта скриптов:
+# pull "evoscada-docker./sdku-test-tools:..." -> invalid reference format.
 # =============================================================
-#
-# variables:
-#   SDKU_TOOLS_IMAGE: "evoscada_docker/sdku_test_tools:0.1.0"
-#
-# stages:
-#   - test
-#
+
+stages:
+  - lint
+  - test
+variables:
+  GIT_STRATEGY: fetch
+  # Точка правки версии инструментов (тег образа sdku-test-tools):
+  SDKU_TEST_TOOLS_TAG: "0.1.0"
+
+.in-tools-image:
+  image: "evoscada-docker.${NEXUS_HOST}/sdku-test-tools:${SDKU_TEST_TOOLS_TAG}"
+
+.default:
+  tags:
+    - scada-main-runner
+  retry:
+    max: 2
+  timeout: 60 minutes
+  interruptible: true
+
+lint:
+  extends: [.default, .in-tools-image]
+  stage: lint
+  script:
+    - python -m black --check .
+    - python -m isort --check-only .
+    - python -m flake8 .
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+smoke_image:
+  extends: [.default, .in-tools-image]
+  stage: lint
+  script:
+    - python -c "import sdku_test_tools"
+    - python -m pytest --version
+    - |
+      rc=0
+      python -m pytest --collect-only -q || rc=$?
+      if [ "${rc}" -eq 5 ]; then
+        echo "smoke OK: коллекция прошла, тестов пока нет (pytest exit 5)"
+        exit 0
+      fi
+      exit "${rc}"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# -------------------------------------------------------------
+# Тесты - пока черновик
+# -------------------------------------------------------------
 # integration:
+#   extends: [.default, .in-tools-image]
 #   stage: test
-#   image: $SDKU_TOOLS_IMAGE
 #   script:
 #     - python -m pytest integr_hydro_calc_tests -m integration -q
 #   rules:
 #     - if: $CI_PIPELINE_SOURCE == "schedule"
 #
 # system:
+#   extends: [.default, .in-tools-image]
 #   stage: test
-#   image: $SDKU_TOOLS_IMAGE
 #   script:
 #     - python -m pytest system_tests -m system -q
 #   rules:
