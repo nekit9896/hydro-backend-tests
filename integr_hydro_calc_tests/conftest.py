@@ -7,15 +7,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator
+from typing import Any, Dict, Iterator, Optional
 
 import allure
 import pytest
-from assertpy import assert_that
 from sdku_test_tools.clients.hmi_client import HmiClient, HmiClientConfig
 from sdku_test_tools.clients.ws_client import HotlinkClient
 
-from utils.helpers.head_calc_helpers import calc_input_tags, restore_snapshot, take_snapshot, watched_tags
+from constants import head_calc as head_calc_const
+from utils.helpers import head_calc_helpers as helpers
+from utils.helpers.asserts import StepCheck
 
 
 @dataclass
@@ -25,9 +26,9 @@ class CaseContext:
     # Слепок значений тегов до теста (для отката и сравнения до/после)
     snapshot_before: Dict[str, Dict[str, Any]]
     # Текущее значение плотности точки измерения
-    ro_before: Any
+    ro_before: Optional[float]
     # Текущая высотная отметка точки измерения
-    height_before: Any
+    height_before: Optional[float]
 
 
 @pytest.fixture
@@ -52,20 +53,32 @@ def hotlink() -> Iterator[HotlinkClient]:
 def case_context(hotlink: HotlinkClient, request: pytest.FixtureRequest) -> Iterator[CaseContext]:
     """Тестовый контекст: слепок и входы до теста, слепок и откат после."""
     config: Any = request.getfixturevalue("config")
-    tags = watched_tags(config.object_tag, config.actions)
+    tags = helpers.watched_tags(config.object_tag, config.actions)
     with allure.step("Слепок исходного состояния тегов"):
-        snapshot_before = take_snapshot(hotlink, tags)
-        allure.attach(str(snapshot_before), name="Слепок до теста", attachment_type=allure.attachment_type.JSON)
+        snapshot_before = helpers.take_snapshot(hotlink, tags)
+        allure.attach(
+            helpers.format_snapshot_text(snapshot_before),
+            name="Слепок до теста",
+            attachment_type=allure.attachment_type.TEXT,
+        )
     with allure.step("Чтение текущих значений плотности и высотной отметки"):
-        ro_before = hotlink.wait_value(calc_input_tags(config.object_tag)[0], timeout_s=config.wait_timeout_s).value
-        height_before = hotlink.wait_value(calc_input_tags(config.object_tag)[1], timeout_s=config.wait_timeout_s).value
-        assert_that(ro_before).described_as("Плотность точки измерения должна быть доступна для расчета").is_not_none()
-        assert_that(height_before).described_as(
-            "Высотная отметка точки измерения должна быть доступна для расчета"
+        ro_tag = helpers.tag(config.object_tag, head_calc_const.ATTR_RO)
+        height_tag = helpers.tag(config.object_tag, head_calc_const.ATTR_HEIGHT)
+        ro_record = hotlink.wait_value(ro_tag, timeout_s=config.wait_timeout_s)
+        height_record = hotlink.wait_value(height_tag, timeout_s=config.wait_timeout_s)
+        ro_before = helpers.as_float(ro_record.value)
+        height_before = helpers.as_float(height_record.value)
+        StepCheck("Плотность точки измерения должна быть доступна для расчета", "Ro").actual(ro_before).is_not_none()
+        StepCheck("Высотная отметка точки измерения должна быть доступна для расчета", "Height").actual(
+            height_before
         ).is_not_none()
     yield CaseContext(snapshot_before=snapshot_before, ro_before=ro_before, height_before=height_before)
     with allure.step("Слепок итогового состояния тегов"):
-        snapshot_after = take_snapshot(hotlink, tags)
-        allure.attach(str(snapshot_after), name="Слепок после теста", attachment_type=allure.attachment_type.JSON)
+        snapshot_after = helpers.take_snapshot(hotlink, tags)
+        allure.attach(
+            helpers.format_snapshot_text(snapshot_after),
+            name="Слепок после теста",
+            attachment_type=allure.attachment_type.TEXT,
+        )
     with allure.step("Восстановление значений тегов после теста"):
-        restore_snapshot(hotlink, snapshot_before)
+        helpers.restore_snapshot(hotlink, snapshot_before)

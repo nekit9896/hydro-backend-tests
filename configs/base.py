@@ -129,8 +129,8 @@ class BaseCaseConfig:
     # Имя проверяемого алгоритма сервиса hydro-calculation; попадает в тег и название теста в отчете
     algorithm: str = ""
     title: str = ""
-    # Полный тег объекта проверки, пример TNSVHYDRO:PRNK_LU_555_ZDV_75-Pin
-    kip_tag: str = ""
+    # Полный тег объекта-исполнителя проверки, пример TNSVHYDRO:PRNK_LU_555_ZDV_75-Pin
+    object_tag: str = ""
     actions: Tuple[Action, ...] = ()
     expected: Tuple[ExpectedResult, ...] = ()
     wait_timeout_s: Optional[float] = None

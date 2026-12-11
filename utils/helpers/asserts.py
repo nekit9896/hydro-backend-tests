@@ -268,8 +268,9 @@ class StepCheck:
 
         # Проверяем, что actual задан
         if self._actual is None:
-            raise ValueError("На вход получен None - фактический результат должен быть заполнен при вызове "
-                             "is_not_equal_to()")
+            raise ValueError(
+                "На вход получен None - фактический результат должен быть заполнен при вызове is_not_equal_to()"
+            )
 
         msg = self._msg_builder.is_not_equal_to_msg(self._expected, self._actual)
 
@@ -328,12 +329,14 @@ class StepCheck:
         except AssertionError as exc:
             self._handle_assertion(exc)
 
-    def is_close_to(self, expected: Any, allowed_diff: int | float, extra_info: Any) -> None:
+    def is_close_to(self, expected: Any, allowed_diff: int | float, extra_info: Any = None) -> None:
         """
         Проверка допуска
         """
         if self._actual is None:
-            raise ValueError("На вход получен None - фактический результат должен быть заполнен при вызове is_close_to()")
+            raise ValueError(
+                "На вход получен None - фактический результат должен быть заполнен при вызове is_close_to()"
+            )
         self._expected = expected
 
         msg = self._msg_builder.is_close_to_msg(expected, self._actual, extra_info)
@@ -347,7 +350,9 @@ class StepCheck:
     def is_less_than(self, threshold: Any, extra_info: Any = None) -> None:
         """Проверка, что значение меньше порога"""
         if self._actual is None:
-            raise ValueError("На вход получен None - фактический результат должен быть заполнен при вызове is_less_than()")
+            raise ValueError(
+                "На вход получен None - фактический результат должен быть заполнен при вызове is_less_than()"
+            )
 
         msg = self._msg_builder.is_less_than_msg(threshold, self._actual, extra_info)
 
@@ -360,7 +365,9 @@ class StepCheck:
     def is_true_with_details(self, expected_text: str, actual_text: str) -> None:
         """Проверка булева условия с описанием ожидания и факта."""
         if self._actual is None:
-            raise ValueError("На вход получен None - фактический результат должен быть заполнен при вызове is_true_with_details()")
+            raise ValueError(
+                "На вход получен None - фактический результат должен быть заполнен при вызове is_true_with_details()"
+            )
 
         msg = self._msg_builder.is_true_with_details_msg(expected_text, actual_text)
 
@@ -373,7 +380,9 @@ class StepCheck:
     def is_greater_than(self, threshold: Any, extra_info: Any = None) -> None:
         """Проверка, что значение строго больше порога"""
         if self._actual is None:
-            raise ValueError("На вход получен None - фактический результат должен быть заполнен при вызове is_greater_than()")
+            raise ValueError(
+                "На вход получен None - фактический результат должен быть заполнен при вызове is_greater_than()"
+            )
 
         msg = self._msg_builder.is_greater_than_msg(threshold, self._actual, extra_info)
 
@@ -386,7 +395,9 @@ class StepCheck:
     def is_between(self, lower_bound: Any, upper_bound: Any) -> None:
         """Проверка, что значение в пределах установленных границ"""
         if self._actual is None:
-            raise ValueError("На вход получен None - фактический результат должен быть заполнен при вызове is_between()")
+            raise ValueError(
+                "На вход получен None - фактический результат должен быть заполнен при вызове is_between()"
+            )
         msg = self._msg_builder.is_between_msg(self._actual, lower_bound, upper_bound)
 
         try:
@@ -398,7 +409,10 @@ class StepCheck:
     def is_greater_than_or_equal_to(self, threshold: Any, extra_info: Any = None) -> None:
         """Проверка, что значение больше или равно порогу"""
         if self._actual is None:
-            raise ValueError("На вход получен None - фактический результат должен быть заполнен при вызове is_greater_than_or_equal_to_msg()")
+            raise ValueError(
+                "На вход получен None - фактический результат должен быть заполнен при вызове "
+                "is_greater_than_or_equal_to_msg()"
+            )
 
         msg = self._msg_builder.is_greater_than_or_equal_to_msg(threshold, self._actual, extra_info)
 
