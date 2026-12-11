@@ -10,7 +10,6 @@ from __future__ import annotations
 from typing import Dict, List, Optional
 
 import allure
-from sdku_test_tools.clients.hmi_client import HmiClient
 from sdku_test_tools.clients.ws_client import HotlinkClient
 from sdku_test_tools.utils.records import TagValue
 
@@ -105,39 +104,21 @@ def run_head_calc_check(case: HeadCalcCase, *, hotlink: HotlinkClient, case_cont
                     )
 
 
-def run_head_delta_schedule_check(
-    case: HeadDeltaScheduleCase, *, hmi: HmiClient, hotlink: HotlinkClient, case_context
-) -> None:
-    """Проверяет расчет плановых отклонений напора: запись входов по одной и сверка каждого пересчета.
+def run_head_delta_schedule_check(case: HeadDeltaScheduleCase, *, hotlink: HotlinkClient, case_context) -> None:
+    """Проверяет расчет планового отклонения напора: запись входов по одной и сверка каждого пересчета.
 
-    Запись каждого входа пересчитывает все плановые отклонения напора - после
-    каждой записи ждем их пересчеты. Все проверки выполняются в конце одним
-    блоком: отчет показывает расхождения по порядку шагов расчета.
+    Конфиг задает пару "отклонение давления -> отклонение напора". После каждой
+    записи ждем ее пересчет - промежуточный или итоговый. Все проверки
+    выполняются в конце одним блоком: отчет показывает расхождения по порядку
+    шагов расчета.
     """
+    # Проверяемая пара задается конфигом: отклонение давления пересчитывается в свое отклонение напора
     checks = (
         DeltaScheduleCheck(
-            check_step="Верхнее плановое отклонение напора пересчитывается из отклонения давления",
-            head_attr=head_calc_const.ATTR_HEAD_DELTA_SCHEDULE_MAX,
-            press_attr=head_calc_const.ATTR_PRESS_DELTA_SCHEDULE_MAX,
-            press_delta=case.press_delta_schedule_max,
-        ),
-        DeltaScheduleCheck(
-            check_step="Нижнее плановое отклонение напора пересчитывается из отклонения давления",
-            head_attr=head_calc_const.ATTR_HEAD_DELTA_SCHEDULE_MIN,
-            press_attr=head_calc_const.ATTR_PRESS_DELTA_SCHEDULE_MIN,
-            press_delta=case.press_delta_schedule_min,
-        ),
-        DeltaScheduleCheck(
-            check_step="Максимальное плановое отклонение напора пересчитывается из отклонения давления",
-            head_attr=head_calc_const.ATTR_HEAD_DELTA_SCHEDULE_RANGE_MAX,
-            press_attr=head_calc_const.ATTR_PRESS_DELTA_SCHEDULE_RANGE_MAX,
-            press_delta=case.press_delta_schedule_range_max,
-        ),
-        DeltaScheduleCheck(
-            check_step="Минимальное плановое отклонение напора пересчитывается из отклонения давления",
-            head_attr=head_calc_const.ATTR_HEAD_DELTA_SCHEDULE_RANGE_MIN,
-            press_attr=head_calc_const.ATTR_PRESS_DELTA_SCHEDULE_RANGE_MIN,
-            press_delta=case.press_delta_schedule_range_min,
+            check_step=case.check_step,
+            head_attr=case.head_attr,
+            press_attr=case.press_attr,
+            press_delta=case.press_delta,
         ),
     )
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sdku_test_tools.clients.ws_client import HotlinkClient
@@ -157,65 +158,94 @@ def head_recalc_steps(case: Any, case_context: Any) -> Tuple[RecalcStep, ...]:
     значений. Входы, которые тест еще не записал, берутся из значений стенда до
     теста. Ожидание итогового пересчета строится от записанных тестом значений.
     """
-    press = case_context.press_before
-    ro = case_context.ro_before
-    height_correction = case_context.height_correction_before
-    manual = case.manual
+    inputs = _HeadInputs(
+        press=case_context.press_before,
+        ro=case_context.ro_before,
+        height_correction=case_context.height_correction_before,
+        manual=case.manual,
+    )
 
     intermediate_expected_steps: List[RecalcStep] = []
     total = len(case.actions)
     last_action: Optional[WriteTag] = None
     for position, action in enumerate(case.actions, start=1):
         last_action = action
-        action_attr = _attr_path(action, case.object_tag)
-        if action_attr == head_calc_const.ATTR_PRESS:
-            press = None if action.invalid else as_float(action.value)
-        elif action_attr == head_calc_const.ATTR_RO:
-            ro = None if action.invalid else as_float(action.value)
-        elif action_attr == head_calc_const.ATTR_MANUAL:
-            manual = False if action.invalid else bool(action.value)
-        elif action_attr == head_calc_const.ATTR_HEIGHT_CORRECTION:
-            height_correction = None if action.invalid else as_float(action.value)
-
+        inputs = _head_inputs_after(case, action, inputs)
         if position == total:
             continue
-
-        height = height_correction if manual else case_context.height_before
-        intermediate_expected_head = None if press is None or height is None else expected_head(press, ro, height)
-        intermediate_check = _head_check(
-            object_tag=case.object_tag,
-            action=action,
-            press=press,
-            density=calc_density(ro),
-            height=height,
-            expected_value=intermediate_expected_head,
-            final=False,
-        )
-        intermediate_expected_steps.append(RecalcStep(action=action, checks=(intermediate_check,)))
+        intermediate_expected_steps.append(_head_intermediate_step(case, case_context, action, inputs))
 
     if last_action is None:
         raise ValueError(f"Конфиг {case.config_name} не задает действий - ожидания пересчетов не построены")
+    return tuple(intermediate_expected_steps) + (_head_final_step(case, case_context, last_action),)
 
-    # Итоговое ожидание строится от значений, записанных действием теста.
+
+@dataclass
+class _HeadInputs:
+    """Входы формулы напора на момент после очередной записи теста."""
+
+    press: Optional[float]
+    ro: Optional[float]
+    height_correction: Optional[float]
+    manual: bool
+
+
+def _head_inputs_after(case: Any, action: WriteTag, inputs: _HeadInputs) -> _HeadInputs:
+    """Входы формулы напора после записи теста."""
+    action_attr = _attr_path(action, case.object_tag)
+    value = None if action.invalid else as_float(action.value)
+    if action_attr == head_calc_const.ATTR_PRESS:
+        return replace(inputs, press=value)
+    if action_attr == head_calc_const.ATTR_RO:
+        return replace(inputs, ro=value)
+    if action_attr == head_calc_const.ATTR_MANUAL:
+        return replace(inputs, manual=False if action.invalid else bool(action.value))
+    if action_attr == head_calc_const.ATTR_HEIGHT_CORRECTION:
+        return replace(inputs, height_correction=value)
+    return inputs
+
+
+def _head_height(inputs: _HeadInputs, case_context: Any) -> Optional[float]:
+    """Высотная отметка для расчета: ручная в ручном режиме, иначе отметка стенда."""
+    return inputs.height_correction if inputs.manual else case_context.height_before
+
+
+def _head_intermediate_step(case: Any, case_context: Any, action: WriteTag, inputs: _HeadInputs) -> RecalcStep:
+    """Ожидание промежуточного пересчета напора после одной записи теста."""
+    height = _head_height(inputs, case_context)
+    expected_value = None if inputs.press is None or height is None else expected_head(inputs.press, inputs.ro, height)
+    check = _head_check(
+        object_tag=case.object_tag,
+        action=action,
+        press=inputs.press,
+        density=calc_density(inputs.ro),
+        height=height,
+        expected_value=expected_value,
+        final=False,
+    )
+    return RecalcStep(action=action, checks=(check,))
+
+
+def _head_final_step(case: Any, case_context: Any, action: WriteTag) -> RecalcStep:
+    """Ожидание итогового пересчета напора от значений, записанных действием теста."""
     ro_for_calc = case.ro if case.ro is not None else case_context.ro_before
     height_for_calc = case_context.height_before
     if case.manual and case.height_correction is not None:
         height_for_calc = case.height_correction
-    final_expected_head = expected_head(case.press, ro_for_calc, height_for_calc)
-    if not case.expected_head_invalid and final_expected_head is None:
+    expected_value = expected_head(case.press, ro_for_calc, height_for_calc)
+    if not case.expected_head_invalid and expected_value is None:
         raise ValueError(f"Конфиг {case.config_name} не задает записываемое давление - ожидаемый расчет не выполнен")
-
-    final_check = _head_check(
+    check = _head_check(
         object_tag=case.object_tag,
-        action=last_action,
+        action=action,
         press=case.press,
         density=calc_density(ro_for_calc),
         height=height_for_calc,
-        expected_value=final_expected_head,
+        expected_value=expected_value,
         final=True,
         expected_invalid=case.expected_head_invalid,
     )
-    return tuple(intermediate_expected_steps) + (RecalcStep(action=last_action, checks=(final_check,)),)
+    return RecalcStep(action=action, checks=(check,))
 
 
 def delta_recalc_steps(
@@ -228,54 +258,102 @@ def delta_recalc_steps(
     Запись каждого входа пересчитывает все плановые отклонения напора. Входы,
     которые тест еще не записал, берутся из значений стенда до теста.
     """
-    press_deltas: Dict[str, Optional[float]] = {
-        item.press_attr: snapshot_value(case_context.snapshot_before, tag(case.object_tag, item.press_attr))
-        for item in checks
-    }
-    ro_schedule = snapshot_value(case_context.snapshot_before, tag(case.object_tag, head_calc_const.ATTR_RO_SCHEDULE))
-    ro = case_context.ro_before
+    inputs = _delta_inputs_before(case, case_context, checks)
 
     intermediate_expected_steps: List[RecalcStep] = []
     total = len(case.actions)
     last_action: Optional[WriteTag] = None
     for position, action in enumerate(case.actions, start=1):
         last_action = action
-        action_attr = _attr_path(action, case.object_tag)
-        if action_attr in head_calc_const.DELTA_SCHEDULE_PRESS_ATTRS:
-            press_deltas[action_attr] = None if action.invalid else as_float(action.value)
-        elif action_attr == head_calc_const.ATTR_RO_SCHEDULE:
-            ro_schedule = None if action.invalid else as_float(action.value)
-
+        inputs = _delta_inputs_after(case, action, inputs)
         if position == total:
             continue
-
-        density = schedule_density(ro_schedule, ro)
-        intermediate_checks: List[RecalcCheck] = []
-        for item in checks:
-            press_delta = press_deltas[item.press_attr]
-            intermediate_expected = None if press_delta is None else expected_delta_head(press_delta, density)
-            intermediate_checks.append(
-                _delta_check(
-                    item=item,
-                    object_tag=case.object_tag,
-                    action=action,
-                    press_delta=press_delta,
-                    density=density,
-                    expected_value=intermediate_expected,
-                    final=False,
-                )
-            )
-        intermediate_expected_steps.append(RecalcStep(action=action, checks=tuple(intermediate_checks)))
+        intermediate_expected_steps.append(_delta_intermediate_step(case, action, checks, inputs))
 
     if last_action is None:
         raise ValueError(f"Конфиг {case.config_name} не задает действий - ожидания пересчетов не построены")
+    return tuple(intermediate_expected_steps) + (_delta_final_step(case, last_action, checks, inputs),)
 
-    # Итоговое ожидание строится от значений, записанных действием теста.
-    density_for_calc = case.ro_schedule if case.ro_schedule is not None else case_context.ro_before
+
+@dataclass
+class _DeltaInputs:
+    """Входы расчета плановых отклонений на момент после очередной записи теста."""
+
+    press_deltas: Dict[str, Optional[float]]
+    ro_schedule: Optional[float]
+    ro: Optional[float]
+
+
+def _delta_inputs_before(case: Any, case_context: Any, checks: Tuple[DeltaScheduleCheck, ...]) -> _DeltaInputs:
+    """Входы расчета плановых отклонений до действий теста."""
+    return _DeltaInputs(
+        press_deltas={
+            item.press_attr: snapshot_value(case_context.snapshot_before, tag(case.object_tag, item.press_attr))
+            for item in checks
+        },
+        ro_schedule=snapshot_value(
+            case_context.snapshot_before, tag(case.object_tag, head_calc_const.ATTR_RO_SCHEDULE)
+        ),
+        ro=case_context.ro_before,
+    )
+
+
+def _delta_inputs_after(case: Any, action: WriteTag, inputs: _DeltaInputs) -> _DeltaInputs:
+    """Входы расчета плановых отклонений после записи теста."""
+    action_attr = _attr_path(action, case.object_tag)
+    value = None if action.invalid else as_float(action.value)
+    if action_attr in head_calc_const.DELTA_SCHEDULE_PRESS_ATTRS:
+        press_deltas = dict(inputs.press_deltas)
+        press_deltas[action_attr] = value
+        return replace(inputs, press_deltas=press_deltas)
+    if action_attr == head_calc_const.ATTR_RO_SCHEDULE:
+        return replace(inputs, ro_schedule=value)
+    return inputs
+
+
+def _delta_intermediate_step(
+    case: Any,
+    action: WriteTag,
+    checks: Tuple[DeltaScheduleCheck, ...],
+    inputs: _DeltaInputs,
+) -> RecalcStep:
+    """Ожидания промежуточных пересчетов плановых отклонений после одной записи теста."""
+    density = schedule_density(inputs.ro_schedule, inputs.ro)
+    step_checks: List[RecalcCheck] = []
+    for item in checks:
+        press_delta = inputs.press_deltas[item.press_attr]
+        expected_value = None if press_delta is None else expected_delta_head(press_delta, density)
+        step_checks.append(
+            _delta_check(
+                item=item,
+                object_tag=case.object_tag,
+                action=action,
+                press_delta=press_delta,
+                density=density,
+                expected_value=expected_value,
+                final=False,
+            )
+        )
+    return RecalcStep(action=action, checks=tuple(step_checks))
+
+
+def _delta_final_step(
+    case: Any,
+    action: WriteTag,
+    checks: Tuple[DeltaScheduleCheck, ...],
+    inputs: _DeltaInputs,
+) -> RecalcStep:
+    """Ожидания итоговых пересчетов плановых отклонений от записанных действием теста значений.
+
+    Плотность берется по цепочке KipHeadAlg.getKipScheduleDensityWithFallback:
+    записанная плановая, иначе плановая до действия, иначе фактическая.
+    """
+    density_source = case.ro_schedule if case.ro_schedule is not None else inputs.ro_schedule
+    density_for_calc = schedule_density(density_source, inputs.ro)
     final_checks: List[RecalcCheck] = []
     for item in checks:
-        final_expected = expected_delta_head(item.press_delta, density_for_calc)
-        if final_expected is None:
+        expected_value = expected_delta_head(item.press_delta, density_for_calc)
+        if expected_value is None:
             raise ValueError(
                 f"Конфиг {case.config_name} не задает отклонение давления {item.press_attr} - "
                 f"ожидаемое отклонение {item.head_attr} не рассчитано"
@@ -284,14 +362,14 @@ def delta_recalc_steps(
             _delta_check(
                 item=item,
                 object_tag=case.object_tag,
-                action=last_action,
+                action=action,
                 press_delta=item.press_delta,
-                density=calc_density(density_for_calc),
-                expected_value=final_expected,
+                density=density_for_calc,
+                expected_value=expected_value,
                 final=True,
             )
         )
-    return tuple(intermediate_expected_steps) + (RecalcStep(action=last_action, checks=tuple(final_checks)),)
+    return RecalcStep(action=action, checks=tuple(final_checks))
 
 
 def _head_check(
@@ -307,6 +385,8 @@ def _head_check(
 ) -> RecalcCheck:
     """Ожидание пересчета расчетного напора: текст шага проверки и формула для отчета."""
     title = action_title(action, object_tag)
+    # Ожидаемая невалидность: явное ожидание конфига либо недоступный вход расчета
+    expected_invalid = expected_invalid or expected_value is None
     if expected_invalid:
         check_step = "Расчетный напор должен стать невалидным"
         state_check_step = "Состояние расчетного напора должно быть получено"
@@ -345,6 +425,8 @@ def _delta_check(
 ) -> RecalcCheck:
     """Ожидание пересчета планового отклонения напора: текст шага проверки и формула для отчета."""
     title = action_title(action, object_tag)
+    # Ожидаемая невалидность: недоступный вход расчета (отклонение давления не записано и нет до теста)
+    expected_invalid = expected_invalid or expected_value is None
     if expected_invalid:
         check_step = f"Промежуточный расчет {item.head_attr} после записи {title} должен стать невалидным"
         state_check_step = f"Состояние промежуточного расчета {item.head_attr} должно быть получено"

@@ -37,8 +37,8 @@ class RecalcCheck:
 
     # Текст шага проверки в отчете
     check_step: str
-    # Текст шага проверки наличия состояния - только для ожидаемой невалидности пересчета
-    state_check_step: Optional[str]
+    # Текст шага проверки наличия состояния - для ожидаемой невалидности пересчета и отсутствия значения
+    state_check_step: str
     # Имя поля для сообщений проверки
     field_name: str
     # Полный тег, по которому ожидается пересчет
@@ -63,4 +63,19 @@ class RecalcStep:
 
 @dataclass(frozen=True)
 class HeadDeltaScheduleCase(KipObject, BaseCaseConfig):
-    """Проверка расчета плановых отклонений напора: записываем отклонения давления и сверяем с формулой."""
+    """Проверка расчета одного планового отклонения напора: запись входа и сверка с формулой."""
+
+    # Текст шага проверки в отчете: какое отклонение пересчитывается и из чего
+    check_step: str = ""
+    # Путь атрибута планового отклонения давления (вход расчета)
+    press_attr: str = ""
+    # Путь атрибута планового отклонения напора (результат расчета)
+    head_attr: str = ""
+    # Отклонение давления, записываемое действием теста
+    press_delta: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        """Проверяет, что задана проверяемая пара входа и результата расчета."""
+        super().__post_init__()
+        if not self.check_step or not self.press_attr or not self.head_attr:
+            raise ValueError("HeadDeltaScheduleCase: check_step, press_attr и head_attr обязательны")
