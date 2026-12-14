@@ -3,7 +3,7 @@
 Автотесты **Гидроуклона** (СДКУ «ЭВОСКАДА»): интеграционные, системные и
 сценарные тесты на микросервисы `hydro-calculation` и
 `hydro-history-and-model`. Правила агентов — `.clinerules/` (канон — в
-`../docs/.clinerules/`); карты смысловых папок — мини-`AGENTS.md` рядом с ними.
+`../docs/.clinerules/`); скиллы — `.cline/skills/` (канон — в `../docs/skills/`).
 
 ## Команды
 
@@ -16,9 +16,9 @@ pytest --case HY-CALC-014 -q                          # тесты кейса к
 black --check . && isort --check-only . && flake8     # линт (как в CI)
 ```
 
-Запуск — **только в CI/CD** (GitLab CI, проект `evoscada`); локально тесты
-бэкенда не гоняются (среда — песочница, `03-global-guard.mdc`). Отчёт по
-задаче всегда содержит команды для прогона в CI.
+Команды запускаются в CI; локально тесты бэкенда не гоняются
+(`.clinerules/00-core.md`). Отчёт по задаче всегда содержит команды для
+прогона в CI.
 
 ## Структура
 
@@ -29,5 +29,5 @@ black --check . && isort --check-only . && flake8     # линт (как в CI)
 | `integr_*_tests/`, `system_tests/` | pytest-тесты | `integr_hydro_calc_tests/AGENTS.md` (общий паттерн) |
 | `models/`, `constants/`, `utils/` | доменные модели, константы, утилиты | кратко в `docs/architecture.md` |
 
-Добавление проверки — конвейер «конфиг → сценарий → тест», см.
-`../docs/skills/new-test-case.md`.
+Добавление проверки — конвейер «конфиг → сценарий → тест»: скилл
+`new-test-case` (вызов `/new-test-case`).
