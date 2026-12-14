@@ -451,5 +451,4 @@ def _delta_check(
 
 def _attr_path(action: Action, object_tag: str) -> str:
     """Путь атрибута записи относительно тега объекта."""
-    full_tag = _action_tag(action)
-    return full_tag[len(object_tag) :] if full_tag.startswith(object_tag) else full_tag
+    return _action_tag(action).removeprefix(object_tag)
