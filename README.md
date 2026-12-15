@@ -34,7 +34,7 @@ hydro-backend-tests/
 
 - **Инструменты** (клиенты HTTP/WS, менеджеры соединений, generic-утилиты) -
   в отдельном репозитории `sdku-test-tools`, доставляются Docker-образом
-  `evoscada-docker.<NEXUS_HOST>/sdku-test-tools:<semver> 
+  `evoscada-docker.artifacts...ru/sdku-test-tools:<semver>`
 - **Всё доменное** (сценарии, фикстуры, тестовые данные, конфигурация стенда,
   маркеры) - здесь.
 
@@ -89,14 +89,13 @@ pytest integr_hydro_calc_tests/test_<алгоритм>.py::test_<имя>[suite_n
 
 Версия инструментов фиксируется переменной `SDKU_TEST_TOOLS_TAG` в
 `.gitlab-ci.yml` (переопределяется при ручном запуске пайплайна без правки
-файлов). Требуемые CI variables проекта: `NEXUS_HOST` (хост Nexus, из него
-строится имя образа), `EVOSCADA_DOCKER_LOGIN_RW` / `EVOSCADA_DOCKER_PASSWORD_RW`
-(креды Docker Registry Nexus; pull образа - через `DOCKER_AUTH_CONFIG`).
+файлов). Требуемая CI variable проекта: `DOCKER_AUTH_CONFIG` (docker-config
+JSON с учёткой Nexus для pull образа тулзов).
 
 ## Версии
 
 Все зависимости зафиксированы в `pyproject.toml` / `poetry.lock`; обновлять
 их по своей инициативе не нужно. Прогоны идут в образе
-`evoscada-docker.<NEXUS_HOST>/sdku-test-tools:<semver>` (собирается CI
+`evoscada-docker.artifacts...ru/sdku-test-tools:<semver>` (собирается CI
 репозитория `sdku-test-tools` в `Dockerfile`); тег образа в этом
 репозитории - `SDKU_TEST_TOOLS_TAG` в `.gitlab-ci.yml`. Этот репозиторий не пакуется.

@@ -8,12 +8,10 @@
 #               pytest, --collect-only
 #
 # CI variables проекта (Settings -> CI/CD -> Variables):
-#   NEXUS_HOST                    общий хост Nexus (из него строится имя образа)
-#   EVOSCADA_DOCKER_LOGIN_RW      логин Docker Registry Nexus (pull образа)
-#   EVOSCADA_DOCKER_PASSWORD_RW   пароль Docker Registry Nexus (pull образа)
-# Авторизация pull образа - через DOCKER_AUTH_CONFIG.
-# Если NEXUS_HOST не задан, job падает ДО старта скриптов:
-# pull "evoscada-docker./sdku-test-tools:..." -> invalid reference format.
+#   DOCKER_AUTH_CONFIG        docker-config JSON (masked): учётка Nexus
+#                             для pull образа тулзов (D52)
+# Имя образа строится из EVOSCADA_DOCKER_REPOSITORY (переменная группы evoscada,
+# полный хост) - без склейки через точку (D52).
 # =============================================================
 
 stages:
@@ -21,11 +19,12 @@ stages:
   - test
 variables:
   GIT_STRATEGY: fetch
+  # EVOSCADA_DOCKER_REPOSITORY приходит из переменных группы evoscada (полный хост) - не дублируем.
   # Точка правки версии инструментов (тег образа sdku-test-tools):
   SDKU_TEST_TOOLS_TAG: "0.1.0"
 
 .in-tools-image:
-  image: "evoscada-docker.${NEXUS_HOST}/sdku-test-tools:${SDKU_TEST_TOOLS_TAG}"
+  image: "${EVOSCADA_DOCKER_REPOSITORY}/sdku-test-tools:${SDKU_TEST_TOOLS_TAG}"
 
 .default:
   tags:
