@@ -9,9 +9,9 @@
 #
 # CI variables проекта (Settings -> CI/CD -> Variables):
 #   DOCKER_AUTH_CONFIG        docker-config JSON (masked): учётка Nexus
-#                             для pull образа тулзов (D52)
+#                             для pull образа тулзов
 # Имя образа строится из EVOSCADA_DOCKER_REPOSITORY (переменная группы evoscada,
-# полный хост) - без склейки через точку (D52).
+# полный хост) - без склейки через точку.
 # =============================================================
 
 stages:
