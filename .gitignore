@@ -8,3 +8,7 @@ __pycache__
 
 # Логи прогонов не коммитим: содержат адреса стендов, connectionId и вывод pytest
 *.log
+
+# Результаты Allure и архив для TestOps
+allure-results/
+allure-results.tar.gz

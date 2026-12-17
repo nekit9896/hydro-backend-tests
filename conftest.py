@@ -17,25 +17,24 @@ from sdku_test_tools.fixtures.config_registry import discover_configs, parametri
 from sdku_test_tools.fixtures.env_fixtures import make_env_fixture
 from sdku_test_tools.fixtures.slots import cleanup_slot, health_check_slot
 
-CONFIGS_PACKAGE = "configs"
-"""Пакет конфигов тестов; сканируется рекурсивно при старте сессии."""
+from constants import stand as stand_const
 
+# Пакет конфигов тестов; сканируется рекурсивно при старте сессии.
+CONFIGS_PACKAGE = "configs"
+# Уровневый маркер по директории теста (единственное место для расширения).
 _LEVEL_MARKER_BY_DIR: Dict[str, str] = {
     "integr_hydro_calc_tests": "integration",
     "integr_hydro_mod_hist_tests": "integration",
     "system_tests": "system",
 }
-"""Уровневый маркер по директории теста (единственное место для расширения)."""
-
+# Allure parent_suite (вид тестов) по директории теста."""
 _PARENT_SUITE_BY_DIR: Dict[str, str] = {
     "integr_hydro_calc_tests": "hydro-calc",
     "integr_hydro_mod_hist_tests": "hydro-mod-hist",
     "system_tests": "system",
 }
-"""Allure parent_suite (вид тестов) по директории теста."""
-
+# Фикстура загрузки .env при старте сессии (переменные gitlab ci приоритетнее)."""
 env = make_env_fixture()
-"""Фикстура загрузки .env при старте сессии (переменные gitlab ci приоритетнее)."""
 
 
 @pytest.fixture(autouse=True)
@@ -81,6 +80,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_configure(config: pytest.Config) -> None:
     """Сканирует пакет конфигов до сборки тестов (автоподхват конфигов)."""
+    stand_const.apply_stand_env()
     discover_configs(CONFIGS_PACKAGE)
 
 

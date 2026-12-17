@@ -27,6 +27,7 @@ line_length = 120
 [tool.pytest.ini_options]
 testpaths = ["integr_hydro_calc_tests", "integr_hydro_mod_hist_tests", "system_tests"]
 pythonpath = ["."]
+addopts = "--alluredir=allure-results --clean-alluredir"
 markers = [
     "case_conflu: ID кейса каталога тест-планов (HY-CALC/HY-HIST/HY-SYS-NNN); проставляется автоматически из конфига теста",
     "integration: интеграционный тест - один микросервис гидроуклона и его базы данных/очереди; проверяем запрос → ответ микросервиса; назначается по директории",
