@@ -5,15 +5,26 @@
 #   lint        black --check / isort --check-only / flake8 по всему репо;
 #               линт-пакеты - из образа тулзов;
 #   smoke_image стыковка образа тулзов + репы тестов: импорт пакета,
-#               pytest, --collect-only
+#               pytest, --collect-only;
+#   integration_hydro_calc - интеграционные тесты hydro-calculation: pytest,
+#               публикация отчета в TestOps, ссылка в конце лога
+#
+# Тестовые джобы (шаблон .test-job) запускаются только в пайплайне, созданном
+# вручную через Run pipeline: джоба стартует автоматически;
+# на push/MR/tag и по расписанию тестовых джоб нет; повторов нет (retry: 0).
+# Переменные:
+#   STAND        обязательная для тестовых джоб: имя стенда, например dev03
+#                (словарь стендов - constants/stand.py);
+#   DESCRIPTION  опционально: описание прогона в TestOps;
+#   TESTOPS_HOST опционально: хост TestOps (переопределяет значение по умолчанию).
+# Отчет allure-results публикуется в TestOps из той же тестовой джобы после
+# pytest; ссылка на прогон печатается последней строкой лога; архив
+# allure-results.tar.gz сохраняется артефактом джобы.
 #
 # CI variables проекта (Settings -> CI/CD -> Variables):
-#   NEXUS_HOST                    общий хост Nexus (из него строится имя образа)
-#   EVOSCADA_DOCKER_LOGIN_RW      логин Docker Registry Nexus (pull образа)
-#   EVOSCADA_DOCKER_PASSWORD_RW   пароль Docker Registry Nexus (pull образа)
-# Авторизация pull образа - через DOCKER_AUTH_CONFIG.
-# Если NEXUS_HOST не задан, job падает ДО старта скриптов:
-# pull "evoscada-docker./sdku-test-tools:..." -> invalid reference format.
+#   DOCKER_AUTH_CONFIG        docker-config JSON (masked): учётка Nexus
+#                             для pull образа тулзов
+# Имя образа строится из EVOSCADA_DOCKER_REPOSITORY
 # =============================================================
 
 stages:
@@ -21,11 +32,12 @@ stages:
   - test
 variables:
   GIT_STRATEGY: fetch
+  # EVOSCADA_DOCKER_REPOSITORY приходит из переменных группы evoscada.
   # Точка правки версии инструментов (тег образа sdku-test-tools):
   SDKU_TEST_TOOLS_TAG: "0.1.0"
 
 .in-tools-image:
-  image: "evoscada-docker.${NEXUS_HOST}/sdku-test-tools:${SDKU_TEST_TOOLS_TAG}"
+  image: "${EVOSCADA_DOCKER_REPOSITORY}/sdku-test-tools:${SDKU_TEST_TOOLS_TAG}"
 
 .default:
   tags:
@@ -67,20 +79,28 @@ smoke_image:
     - if: $CI_COMMIT_TAG
 
 # -------------------------------------------------------------
-# Тесты - пока черновик
+# Тестовые джобы: ручной Run pipeline
 # -------------------------------------------------------------
-# integration:
-#   extends: [.default, .in-tools-image]
-#   stage: test
-#   script:
-#     - python -m pytest integr_hydro_calc_tests -m integration -q
-#   rules:
-#     - if: $CI_PIPELINE_SOURCE == "schedule"
-#
-# system:
-#   extends: [.default, .in-tools-image]
-#   stage: test
-#   script:
-#     - python -m pytest system_tests -m system -q
-#   rules:
-#     - if: $CI_PIPELINE_SOURCE == "schedule"
+.test-job:
+  extends: [.default, .in-tools-image]
+  stage: test
+  retry: 0
+  variables:
+    PYTEST_ARGS: ""
+  script:
+    - python -m scripts.run_tests ${PYTEST_ARGS}
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - allure-results.tar.gz
+
+integration_hydro_calc:
+  extends: .test-job
+  variables:
+    PYTEST_ARGS: "integr_hydro_calc_tests -m integration -q"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+# Будущие джобы (integration_hydro_mod_hist, system) подключаются по этому же
+# шаблону .test-job и запускаются только через ручной Run pipeline, пока триггеры не согласованы.
