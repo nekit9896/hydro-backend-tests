@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sdku_test_tools.clients.ws_client import HotlinkClient
@@ -11,7 +11,7 @@ from sdku_test_tools.utils.records import TagValue
 
 from configs.base import Action, ImitateTimeline, WriteTag
 from constants import head_calc as head_calc_const
-from models.head_calc import DeltaScheduleCheck, HeadDeltaScheduleCase, RecalcCheck, RecalcStep
+from models.head_calc import DeltaInputs, DeltaScheduleCheck, HeadDeltaScheduleCase, HeadInputs, RecalcCheck, RecalcStep
 
 
 def tag(object_tag: str, attr: str) -> str:
@@ -158,7 +158,7 @@ def head_recalc_steps(case: Any, case_context: Any) -> Tuple[RecalcStep, ...]:
     значений. Входы, которые тест еще не записал, берутся из значений стенда до
     теста. Ожидание итогового пересчета строится от записанных тестом значений.
     """
-    inputs = _HeadInputs(
+    inputs = HeadInputs(
         press=case_context.press_before,
         ro=case_context.ro_before,
         height_correction=case_context.height_correction_before,
@@ -180,17 +180,7 @@ def head_recalc_steps(case: Any, case_context: Any) -> Tuple[RecalcStep, ...]:
     return tuple(intermediate_expected_steps) + (_head_final_step(case, case_context, last_action),)
 
 
-@dataclass
-class _HeadInputs:
-    """Входы формулы напора на момент после очередной записи теста."""
-
-    press: Optional[float]
-    ro: Optional[float]
-    height_correction: Optional[float]
-    manual: bool
-
-
-def _head_inputs_after(case: Any, action: WriteTag, inputs: _HeadInputs) -> _HeadInputs:
+def _head_inputs_after(case: Any, action: WriteTag, inputs: HeadInputs) -> HeadInputs:
     """Входы формулы напора после записи теста."""
     action_attr = _attr_path(action, case.object_tag)
     value = None if action.invalid else as_float(action.value)
@@ -205,12 +195,12 @@ def _head_inputs_after(case: Any, action: WriteTag, inputs: _HeadInputs) -> _Hea
     return inputs
 
 
-def _head_height(inputs: _HeadInputs, case_context: Any) -> Optional[float]:
+def _head_height(inputs: HeadInputs, case_context: Any) -> Optional[float]:
     """Высотная отметка для расчета: ручная в ручном режиме, иначе отметка стенда."""
     return inputs.height_correction if inputs.manual else case_context.height_before
 
 
-def _head_intermediate_step(case: Any, case_context: Any, action: WriteTag, inputs: _HeadInputs) -> RecalcStep:
+def _head_intermediate_step(case: Any, case_context: Any, action: WriteTag, inputs: HeadInputs) -> RecalcStep:
     """Ожидание промежуточного пересчета напора после одной записи теста."""
     height = _head_height(inputs, case_context)
     expected_value = None if inputs.press is None or height is None else expected_head(inputs.press, inputs.ro, height)
@@ -275,18 +265,9 @@ def delta_recalc_steps(
     return tuple(intermediate_expected_steps) + (_delta_final_step(case, last_action, checks, inputs),)
 
 
-@dataclass
-class _DeltaInputs:
-    """Входы расчета плановых отклонений на момент после очередной записи теста."""
-
-    press_deltas: Dict[str, Optional[float]]
-    ro_schedule: Optional[float]
-    ro: Optional[float]
-
-
-def _delta_inputs_before(case: Any, case_context: Any, checks: Tuple[DeltaScheduleCheck, ...]) -> _DeltaInputs:
+def _delta_inputs_before(case: Any, case_context: Any, checks: Tuple[DeltaScheduleCheck, ...]) -> DeltaInputs:
     """Входы расчета плановых отклонений до действий теста."""
-    return _DeltaInputs(
+    return DeltaInputs(
         press_deltas={
             item.press_attr: snapshot_value(case_context.snapshot_before, tag(case.object_tag, item.press_attr))
             for item in checks
@@ -298,7 +279,7 @@ def _delta_inputs_before(case: Any, case_context: Any, checks: Tuple[DeltaSchedu
     )
 
 
-def _delta_inputs_after(case: Any, action: WriteTag, inputs: _DeltaInputs) -> _DeltaInputs:
+def _delta_inputs_after(case: Any, action: WriteTag, inputs: DeltaInputs) -> DeltaInputs:
     """Входы расчета плановых отклонений после записи теста."""
     action_attr = _attr_path(action, case.object_tag)
     value = None if action.invalid else as_float(action.value)
@@ -315,7 +296,7 @@ def _delta_intermediate_step(
     case: Any,
     action: WriteTag,
     checks: Tuple[DeltaScheduleCheck, ...],
-    inputs: _DeltaInputs,
+    inputs: DeltaInputs,
 ) -> RecalcStep:
     """Ожидания промежуточных пересчетов плановых отклонений после одной записи теста."""
     density = schedule_density(inputs.ro_schedule, inputs.ro)
@@ -341,7 +322,7 @@ def _delta_final_step(
     case: Any,
     action: WriteTag,
     checks: Tuple[DeltaScheduleCheck, ...],
-    inputs: _DeltaInputs,
+    inputs: DeltaInputs,
 ) -> RecalcStep:
     """Ожидания итоговых пересчетов плановых отклонений от записанных действием теста значений.
 

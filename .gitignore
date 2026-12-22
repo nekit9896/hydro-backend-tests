@@ -12,3 +12,5 @@ __pycache__
 # Результаты Allure и архив для TestOps
 allure-results/
 allure-results.tar.gz
+
+*.txt

@@ -15,9 +15,9 @@
 | `scripts/` | служебные скрипты: `run_tests.py` — CI-запуск pytest, публикация `allure-results` в TestOps и ссылка на прогон |
 | `configs/` | конфиги проверок (`*_CONFIG`), наследники `BaseCaseConfig` |
 | `scenarios/` | сценарии (действия и проверки, allure-шаги), `runner.py` |
-| `models/` | доменные модели сообщений и ответов API |
+| `models/` | датаклассы: доменные модели сообщений, ответов API, входов и промежуточных состояний вычислений |
 | `constants/` | тайминги, константы стенда и формулы; словарь стендов и конструктор URL (`stand.py`), константы TestOps (`testops.py`) |
-| `utils/helpers/` | вычисления, сравнения, парсеры; `asserts.py` — обвязки проверок |
+| `utils/helpers/` | только функции: вычисления, сравнения, парсеры; `asserts.py` — обвязки проверок. Датаклассы — в `models/`, константы — в `constants/` |
 | `integr_hydro_calc_tests/`, `integr_hydro_mod_hist_tests/`, `system_tests/` | pytest-тесты; у каждого набора свой `conftest.py` |
 | `conftest.py` | общий conftest: конфиг-движок, маркеры, Allure, `--case` |
 

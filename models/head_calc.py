@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 from configs.base import BaseCaseConfig, WriteTag
 from models.tnsvhydro_kip_objects import KipObject
@@ -59,6 +59,25 @@ class RecalcStep:
     action: WriteTag
     # Ожидания пересчетов по тегам-результатам
     checks: Tuple[RecalcCheck, ...]
+
+
+@dataclass
+class HeadInputs:
+    """Входы формулы напора на момент после очередной записи теста."""
+
+    press: Optional[float]
+    ro: Optional[float]
+    height_correction: Optional[float]
+    manual: bool
+
+
+@dataclass
+class DeltaInputs:
+    """Входы расчета плановых отклонений на момент после очередной записи теста."""
+
+    press_deltas: Dict[str, Optional[float]]
+    ro_schedule: Optional[float]
+    ro: Optional[float]
 
 
 @dataclass(frozen=True)

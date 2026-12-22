@@ -8,6 +8,8 @@
 
 - Вычисления, сравнения и снапшоты — в `utils/helpers/`; проверки — в
   `utils/helpers/asserts.py`. В сценариях только вызовы этих функций.
+- В `utils/helpers/` только функции; датаклассы — в `models/`, константы — в
+  `constants/`.
 - Обвязки assertpy берутся целиком из `utils/helpers/asserts.py` (`StepCheck`,
   `SoftAssertions` со всеми методами сравнения); свои вариации проверок не
   пишутся — расширяются существующие методы assertpy.
