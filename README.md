@@ -67,13 +67,11 @@ hydro-backend-tests/
 **Тесты запускаются только из CI/CD** (GitLab CI, проект `evoscada`).
 Локальная машина используется только для написания кода.
 
-Тесты запускаются вручную через **Run pipeline** в GitLab CI: в пайплайне
-задаётся обязательная переменная `STAND` (имя стенда, например `dev03`);
-`DESCRIPTION` (описание прогона) и `TESTOPS_HOST` (переопределение хоста
-TestOps) необязательны. Тестовая джоба `integration_hydro_calc` стартует
-автоматически в этом пайплайне; падение тестов переводит пайплайн в failed. На
-push, merge request, тег и по расписанию тестовых джоб нет; повторов у
-тестовой джобы нет. Автозапуск тестов настроен только для unit-тестов `sdku-test-tools` (в их репозитории).
+Тестовая джоба `integration_hydro_calc` создаётся в каждом пайплайне (push,
+merge request, тег, ручной Run pipeline, расписание и т.п.), но запускается пока
+только вручную (`when: manual`). При запуске обязательна переменная `STAND`
+(имя стенда, например `dev03`); `DESCRIPTION` (описание прогона) и
+`TESTOPS_HOST` (переопределение хоста TestOps) необязательны. 
 
 Словарь стендов - `constants/stand.py`;
 новый стенд добавляется записью в `STAND_HOSTS`. При заданном `STAND` URL
@@ -116,11 +114,10 @@ python -m scripts.run_tests integr_hydro_calc_tests -m integration -q   # как
 - **`.test-job`** - скрытый шаблон тестовых джоб: запускает
   `python -m scripts.run_tests ${PYTEST_ARGS}`, сохраняет артефакт
   `allure-results.tar.gz` (`when: always`, 7 дней), по умолчанию `PYTEST_ARGS`
-  пуста; `retry: 0`.
+  пуста; `retry: 0`, `allow_failure: false`.
 - **`integration_hydro_calc`** - интеграционные тесты hydro-calculation
-  (`PYTEST_ARGS: "integr_hydro_calc_tests -m integration -q"`); запускается
-  только в пайплайне ручного Run pipeline (`CI_PIPELINE_SOURCE == "web"`), на
-  push/MR/tag и по расписанию джобы нет.
+  (`PYTEST_ARGS: "integr_hydro_calc_tests -m integration -q"`); создаётся во
+  всех пайплайнах и запускается пока только вручную (`when: manual`).
 
 Версия инструментов фиксируется переменной `SDKU_TEST_TOOLS_TAG` в
 `.gitlab-ci.yml` (переопределяется при ручном запуске пайплайна без правки
