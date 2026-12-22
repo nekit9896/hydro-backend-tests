@@ -106,8 +106,7 @@ def wait_recalc_value(
 
 
 def take_snapshot(hotlink: HotlinkClient, tags: List[str]) -> Dict[str, Optional[TagValue]]:
-    """Снимает слепок текущих значений тегов: подписка отдает снимок сервера по каждому тегу."""
-    hotlink.subscribe(tags)
+    """Снимает слепок текущих известных значений тегов; подписка на теги выполняется отдельно."""
     return {item: hotlink.last_value(item) for item in tags}
 
 

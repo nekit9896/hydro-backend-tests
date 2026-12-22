@@ -59,6 +59,8 @@ def case_context(hotlink: HotlinkClient, request: pytest.FixtureRequest) -> Iter
     """Тестовый контекст: слепок и входы до теста, слепок и откат после."""
     config: Any = request.getfixturevalue("config")
     tags = helpers.watched_tags(config)
+    with allure.step("Подписка на теги теста"):
+        hotlink.subscribe(tags)
     with allure.step("Слепок исходного состояния тегов"):
         snapshot_before = helpers.take_snapshot(hotlink, tags)
         allure.attach(
@@ -91,12 +93,14 @@ def case_context(hotlink: HotlinkClient, request: pytest.FixtureRequest) -> Iter
         press_before=press_before,
         height_correction_before=height_correction_before,
     )
-    with allure.step("Слепок итогового состояния тегов"):
-        snapshot_after = helpers.take_snapshot(hotlink, tags)
-        allure.attach(
-            helpers.format_snapshot_text(snapshot_after),
-            name="Слепок после теста",
-            attachment_type=allure.attachment_type.TEXT,
-        )
-    with allure.step("Восстановление значений тегов после теста"):
-        helpers.restore_snapshot(hotlink, snapshot_before)
+    try:
+        with allure.step("Слепок итогового состояния тегов"):
+            snapshot_after = helpers.take_snapshot(hotlink, tags)
+            allure.attach(
+                helpers.format_snapshot_text(snapshot_after),
+                name="Слепок после теста",
+                attachment_type=allure.attachment_type.TEXT,
+            )
+    finally:
+        with allure.step("Восстановление значений тегов после теста"):
+            helpers.restore_snapshot(hotlink, snapshot_before)
