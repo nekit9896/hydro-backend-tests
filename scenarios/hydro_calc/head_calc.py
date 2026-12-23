@@ -53,53 +53,56 @@ def run_head_calc_check(case: HeadCalcCase, *, hotlink: HotlinkClient, case_cont
                     step_records[check.tag] = helpers.wait_recalc_value(hotlink, check.tag, timeout_s=timeout_s)
                 recalc_records.append(step_records)
 
-    with SoftAssertions() as soft:
-        for step, step_records in zip(recalc_steps, recalc_records, strict=True):
-            if step.action.tag == press_tag:
-                press_record = step_records.get(press_tag)
-                press_after = helpers.as_float(press_record.value if press_record is not None else None)
-                if press_after is None:
-                    StepCheck("Записанное давление должно быть доступно", "Press", failures=soft).actual(
-                        press_after
-                    ).is_not_none()
-                elif case.press is None:
-                    raise ValueError(f"Конфиг {case.config_name} не задает записываемое давление")
-                else:
-                    StepCheck("Записанное давление должно быть подтверждено", "Press", failures=soft).actual(
-                        press_after
-                    ).is_close_to(
-                        case.press,
-                        head_calc_const.PRESS_CONFIRM_TOLERANCE_MPA,
-                        extra_info=f"Давление, записанное действием теста: Press = {case.press}",
-                    )
+    with allure.step("Проверки результатов теста"):
+        with SoftAssertions() as soft:
+            for step, step_records in zip(recalc_steps, recalc_records, strict=True):
+                if step.action.tag == press_tag:
+                    press_record = step_records.get(press_tag)
+                    press_after = helpers.as_float(press_record.value if press_record is not None else None)
+                    if press_after is None:
+                        StepCheck("Записанное давление должно быть доступно", "Press", failures=soft).actual(
+                            press_after
+                        ).is_not_none()
+                    elif case.press is None:
+                        raise ValueError(f"Конфиг {case.config_name} не задает записываемое давление")
+                    else:
+                        StepCheck("Записанное давление должно быть подтверждено", "Press", failures=soft).actual(
+                            press_after
+                        ).is_close_to(
+                            case.press,
+                            head_calc_const.PRESS_CONFIRM_TOLERANCE_MPA,
+                            extra_info=f"Давление, записанное действием теста: Press = {case.press}",
+                        )
 
-            for check in step.checks:
-                head_record = step_records.get(check.tag)
-                head_after = helpers.as_float(head_record.value if head_record is not None else None)
-                head_invalid_after = bool(head_record.invalid) if head_record is not None else None
-                recalc_arrived = head_record is not None
-                if not recalc_arrived:
-                    StepCheck(check.check_step, check.field_name, failures=soft).actual(
-                        recalc_arrived
-                    ).is_true_with_details(
-                        f"Пересчет напора получен за {timeout_s} с",
-                        f"Расчет не произошел за {timeout_s} с",
-                    )
-                elif check.expected_invalid:
-                    StepCheck(check.state_check_step, check.field_name, failures=soft).actual(
-                        head_invalid_after
-                    ).is_not_none()
-                    StepCheck(check.check_step, check.field_name, failures=soft).actual(head_invalid_after).equal_to(
-                        True
-                    )
-                elif head_after is None:
-                    StepCheck(check.state_check_step, check.field_name, failures=soft).actual(head_after).is_not_none()
-                else:
-                    StepCheck(check.check_step, check.field_name, failures=soft).actual(head_after).is_close_to(
-                        check.expected_value,
-                        head_calc_const.ABS_TOLERANCE_M,
-                        extra_info=check.calc_text,
-                    )
+                for check in step.checks:
+                    head_record = step_records.get(check.tag)
+                    head_after = helpers.as_float(head_record.value if head_record is not None else None)
+                    head_invalid_after = bool(head_record.invalid) if head_record is not None else None
+                    recalc_arrived = head_record is not None
+                    if not recalc_arrived:
+                        StepCheck(check.check_step, check.field_name, failures=soft).actual(
+                            recalc_arrived
+                        ).is_true_with_details(
+                            f"Пересчет напора получен за {timeout_s} с",
+                            f"Расчет не произошел за {timeout_s} с",
+                        )
+                    elif check.expected_invalid:
+                        StepCheck(check.state_check_step, check.field_name, failures=soft).actual(
+                            head_invalid_after
+                        ).is_not_none()
+                        StepCheck(check.check_step, check.field_name, failures=soft).actual(
+                            head_invalid_after
+                        ).equal_to(True)
+                    elif head_after is None:
+                        StepCheck(check.state_check_step, check.field_name, failures=soft).actual(
+                            head_after
+                        ).is_not_none()
+                    else:
+                        StepCheck(check.check_step, check.field_name, failures=soft).actual(head_after).is_close_to(
+                            check.expected_value,
+                            head_calc_const.ABS_TOLERANCE_M,
+                            extra_info=check.calc_text,
+                        )
 
 
 def run_head_delta_schedule_check(case: HeadDeltaScheduleCase, *, hotlink: HotlinkClient, case_context) -> None:
@@ -143,32 +146,35 @@ def run_head_delta_schedule_check(case: HeadDeltaScheduleCase, *, hotlink: Hotli
                     step_records[check.tag] = helpers.wait_recalc_value(hotlink, check.tag, timeout_s=timeout_s)
                 recalc_records.append(step_records)
 
-    with SoftAssertions() as soft:
-        for step, step_records in zip(recalc_steps, recalc_records, strict=True):
-            for check in step.checks:
-                head_record = step_records.get(check.tag)
-                head_after = helpers.as_float(head_record.value if head_record is not None else None)
-                head_invalid_after = bool(head_record.invalid) if head_record is not None else None
-                recalc_arrived = head_record is not None
-                if not recalc_arrived:
-                    StepCheck(check.check_step, check.field_name, failures=soft).actual(
-                        recalc_arrived
-                    ).is_true_with_details(
-                        f"Пересчет отклонения напора получен за {timeout_s} с",
-                        f"Расчет не произошел за {timeout_s} с",
-                    )
-                elif check.expected_invalid:
-                    StepCheck(check.state_check_step, check.field_name, failures=soft).actual(
-                        head_invalid_after
-                    ).is_not_none()
-                    StepCheck(check.check_step, check.field_name, failures=soft).actual(head_invalid_after).equal_to(
-                        True
-                    )
-                elif head_after is None:
-                    StepCheck(check.state_check_step, check.field_name, failures=soft).actual(head_after).is_not_none()
-                else:
-                    StepCheck(check.check_step, check.field_name, failures=soft).actual(head_after).is_close_to(
-                        check.expected_value,
-                        head_calc_const.ABS_TOLERANCE_M,
-                        extra_info=check.calc_text,
-                    )
+    with allure.step("Проверки результатов теста"):
+        with SoftAssertions() as soft:
+            for step, step_records in zip(recalc_steps, recalc_records, strict=True):
+                for check in step.checks:
+                    head_record = step_records.get(check.tag)
+                    head_after = helpers.as_float(head_record.value if head_record is not None else None)
+                    head_invalid_after = bool(head_record.invalid) if head_record is not None else None
+                    recalc_arrived = head_record is not None
+                    if not recalc_arrived:
+                        StepCheck(check.check_step, check.field_name, failures=soft).actual(
+                            recalc_arrived
+                        ).is_true_with_details(
+                            f"Пересчет отклонения напора получен за {timeout_s} с",
+                            f"Расчет не произошел за {timeout_s} с",
+                        )
+                    elif check.expected_invalid:
+                        StepCheck(check.state_check_step, check.field_name, failures=soft).actual(
+                            head_invalid_after
+                        ).is_not_none()
+                        StepCheck(check.check_step, check.field_name, failures=soft).actual(
+                            head_invalid_after
+                        ).equal_to(True)
+                    elif head_after is None:
+                        StepCheck(check.state_check_step, check.field_name, failures=soft).actual(
+                            head_after
+                        ).is_not_none()
+                    else:
+                        StepCheck(check.check_step, check.field_name, failures=soft).actual(head_after).is_close_to(
+                            check.expected_value,
+                            head_calc_const.ABS_TOLERANCE_M,
+                            extra_info=check.calc_text,
+                        )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -20,13 +21,16 @@ def tag(object_tag: str, attr: str) -> str:
 
 
 def as_float(value: Any) -> Optional[float]:
-    """Приводит значение со стенда к числу; отсутствие значения или иное дают None."""
+    """Приводит значение со стенда к конечному числу; отсутствие, мусор, NaN и бесконечность дают None."""
     if value is None or isinstance(value, bool):
         return None
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    if not math.isfinite(number):
+        return None
+    return number
 
 
 def action_tags(actions: Iterable[Action]) -> List[str]:
@@ -54,9 +58,11 @@ def watched_tags(case: Any) -> List[str]:
 
 
 def snapshot_value(snapshot: Dict[str, Optional[TagValue]], tag_name: str) -> Optional[float]:
-    """Числовое значение тега из слепка; отсутствие записи или значения дают None."""
+    """Конечное число тега из слепка; отсутствие записи, invalid или нечисловое значение дают None."""
     record = snapshot.get(tag_name)
-    return as_float(record.value if record is not None else None)
+    if record is None or record.invalid:
+        return None
+    return as_float(record.value)
 
 
 def action_title(action: Action, object_tag: str) -> str:
@@ -139,15 +145,25 @@ def _action_tag(action: Action) -> str:
 
 
 def calc_density(ro: Optional[float]) -> float:
-    """Плотность для расчета: при отсутствующей или слишком низкой берется минимальная."""
-    if ro is None or ro < head_calc_const.MIN_DENSITY:
+    """Плотность для расчета: отсутствующая, нечисловая или слишком низкая заменяется минимальной."""
+    density = as_float(ro)
+    if density is None or density < head_calc_const.MIN_DENSITY:
         return head_calc_const.MIN_DENSITY
-    return ro
+    return density
 
 
 def schedule_density(ro_schedule: Optional[float], ro: Optional[float]) -> float:
     """Плотность для расчета плановых отклонений: плановая, иначе фактическая, иначе минимальная."""
-    return calc_density(ro_schedule if ro_schedule is not None else ro)
+    scheduled_density = as_float(ro_schedule)
+    if scheduled_density is not None:
+        return calc_density(scheduled_density)
+    return calc_density(ro)
+
+
+def stabilized_dens_time(dens_time_s: float) -> int:
+    """Время жизни плотности на сессию тестов: не меньше порога и больше исходного с запасом."""
+    grown_s = int(dens_time_s * head_calc_const.DENS_TIME_GROW_FACTOR + head_calc_const.DENS_TIME_GROW_RESERVE_S)
+    return max(head_calc_const.DENS_TIME_STABILIZE_MIN_S, grown_s)
 
 
 def head_recalc_steps(case: Any, case_context: Any) -> Tuple[RecalcStep, ...]:
