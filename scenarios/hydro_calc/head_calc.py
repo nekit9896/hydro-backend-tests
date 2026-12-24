@@ -15,7 +15,7 @@ from sdku_test_tools.utils.records import TagValue
 
 from constants import head_calc as head_calc_const
 from constants import timeouts as timeouts_const
-from models.head_calc import DeltaScheduleCheck, HeadCalcCase, HeadDeltaScheduleCase
+from models.head_calc import HeadCalcCase, HeadDeltaScheduleCase, WriteConfirmation
 from utils.helpers import head_calc_helpers as helpers
 from utils.helpers.asserts import SoftAssertions, StepCheck
 
@@ -28,51 +28,34 @@ def run_head_calc_check(case: HeadCalcCase, *, hotlink: HotlinkClient, case_cont
     расхождения по порядку шагов расчета.
     """
     timeout_s = case.wait_timeout_s if case.wait_timeout_s is not None else timeouts_const.DEFAULT_WAIT_TIMEOUT_S
-    with allure.step("Ожидаемый расчет пересчетов напора по формуле"):
-        recalc_steps = helpers.head_recalc_steps(case, case_context)
-        lines = [f"Формула: Head = (Press / Ro) * {head_calc_const.HEAD_COEFF} + Height"]
-        for step in recalc_steps:
-            for check in step.checks:
-                lines.append(f"После записи {step.action.tag}: {check.calc_text}")
-        allure.attach("\n".join(lines), name="Ожидаемый расчет", attachment_type=allure.attachment_type.TEXT)
-
-        press_tag = helpers.tag(case.object_tag, head_calc_const.ATTR_PRESS)
+    recalc_steps = helpers.head_recalc_steps(case, case_context)
 
     with allure.step("Выполнение действий теста из конфига и ожидание пересчетов напора"):
         recalc_records: List[Dict[str, Optional[TagValue]]] = []
+        write_confirmations: List[WriteConfirmation] = []
         for step in recalc_steps:
-            with allure.step(f"Действие: записать {step.action.tag} = {step.action.value} - ожидается пересчет напора"):
+            with allure.step(
+                f"Действие: hmi-backend → запись в топик: {step.action.tag} = {step.action.value}; "
+                "ожидается пересчет напора hydro-calculation"
+            ):
                 # Граница ожидания - перед записью: слепок до действия пересчетом не считается
                 hotlink.mark_wait_start()
-                helpers.execute_action(hotlink, step.action)
+                write_confirmations.append(helpers.write_action(hotlink, step.action, timeout_s=timeout_s))
                 step_records: Dict[str, Optional[TagValue]] = {}
-                if step.action.tag == press_tag:
-                    # Ответ на записанное давление - подтверждение записи
-                    step_records[press_tag] = helpers.wait_recalc_value(hotlink, press_tag, timeout_s=timeout_s)
                 for check in step.checks:
                     step_records[check.tag] = helpers.wait_recalc_value(hotlink, check.tag, timeout_s=timeout_s)
                 recalc_records.append(step_records)
 
     with allure.step("Проверки результатов теста"):
         with SoftAssertions() as soft:
-            for step, step_records in zip(recalc_steps, recalc_records, strict=True):
-                if step.action.tag == press_tag:
-                    press_record = step_records.get(press_tag)
-                    press_after = helpers.as_float(press_record.value if press_record is not None else None)
-                    if press_after is None:
-                        StepCheck("Записанное давление должно быть доступно", "Press", failures=soft).actual(
-                            press_after
-                        ).is_not_none()
-                    elif case.press is None:
-                        raise ValueError(f"Конфиг {case.config_name} не задает записываемое давление")
-                    else:
-                        StepCheck("Записанное давление должно быть подтверждено", "Press", failures=soft).actual(
-                            press_after
-                        ).is_close_to(
-                            case.press,
-                            head_calc_const.PRESS_CONFIRM_TOLERANCE_MPA,
-                            extra_info=f"Давление, записанное действием теста: Press = {case.press}",
-                        )
+            for step, confirmation, step_records in zip(recalc_steps, write_confirmations, recalc_records, strict=True):
+                helpers.check_write_confirmation(
+                    soft,
+                    action=step.action,
+                    object_tag=case.object_tag,
+                    confirmation=confirmation,
+                    timeout_s=timeout_s,
+                )
 
                 for check in step.checks:
                     head_record = step_records.get(check.tag)
@@ -114,33 +97,19 @@ def run_head_delta_schedule_check(case: HeadDeltaScheduleCase, *, hotlink: Hotli
     шагов расчета.
     """
     timeout_s = case.wait_timeout_s if case.wait_timeout_s is not None else timeouts_const.DEFAULT_WAIT_TIMEOUT_S
-    # Проверяемая пара задается конфигом: отклонение давления пересчитывается в свое отклонение напора
-    checks = (
-        DeltaScheduleCheck(
-            check_step=case.check_step,
-            head_attr=case.head_attr,
-            press_attr=case.press_attr,
-            press_delta=case.press_delta,
-        ),
-    )
-
-    with allure.step("Ожидаемый расчет пересчетов плановых отклонений напора по формуле"):
-        recalc_steps = helpers.delta_recalc_steps(case, case_context, checks)
-        lines = [f"Формула: HeadDelta = (PressDelta / Ro) * {head_calc_const.HEAD_COEFF}"]
-        for step in recalc_steps:
-            for check in step.checks:
-                lines.append(f"После записи {step.action.tag}: {check.calc_text}")
-        allure.attach("\n".join(lines), name="Ожидаемый расчет", attachment_type=allure.attachment_type.TEXT)
+    recalc_steps = helpers.delta_recalc_steps(case, case_context)
 
     with allure.step("Выполнение действий теста из конфига и ожидание пересчетов плановых отклонений"):
         recalc_records: List[Dict[str, Optional[TagValue]]] = []
+        write_confirmations: List[WriteConfirmation] = []
         for step in recalc_steps:
             with allure.step(
-                f"Действие: записать {step.action.tag} = {step.action.value} - ожидается пересчет плановых отклонений"
+                f"Действие: hmi-backend → запись в топик: {step.action.tag} = {step.action.value}; "
+                "ожидается пересчет плановых отклонений напора hydro-calculation"
             ):
                 # Граница ожидания - перед записью: слепок до действия пересчетом не считается
                 hotlink.mark_wait_start()
-                helpers.execute_action(hotlink, step.action)
+                write_confirmations.append(helpers.write_action(hotlink, step.action, timeout_s=timeout_s))
                 step_records: Dict[str, Optional[TagValue]] = {}
                 for check in step.checks:
                     step_records[check.tag] = helpers.wait_recalc_value(hotlink, check.tag, timeout_s=timeout_s)
@@ -148,7 +117,14 @@ def run_head_delta_schedule_check(case: HeadDeltaScheduleCase, *, hotlink: Hotli
 
     with allure.step("Проверки результатов теста"):
         with SoftAssertions() as soft:
-            for step, step_records in zip(recalc_steps, recalc_records, strict=True):
+            for step, confirmation, step_records in zip(recalc_steps, write_confirmations, recalc_records, strict=True):
+                helpers.check_write_confirmation(
+                    soft,
+                    action=step.action,
+                    object_tag=case.object_tag,
+                    confirmation=confirmation,
+                    timeout_s=timeout_s,
+                )
                 for check in step.checks:
                     head_record = step_records.get(check.tag)
                     head_after = helpers.as_float(head_record.value if head_record is not None else None)
