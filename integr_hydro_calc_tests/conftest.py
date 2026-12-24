@@ -8,20 +8,22 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, Optional, Tuple
+from typing import Any, Dict, Iterator, Optional
 
 import allure
 import pytest
-import requests
 from sdku_test_tools.clients.hmi_client import HmiClient, HmiClientConfig
-from sdku_test_tools.clients.http_client import HttpClient
 from sdku_test_tools.clients.ws_client import HotlinkClient
 from sdku_test_tools.fixtures.waiters import wait_until
+from sdku_test_tools.utils.logging import get_logger
 from sdku_test_tools.utils.records import TagValue
 
 from constants import head_calc as head_calc_const
+from constants import timeouts as timeouts_const
 from utils.helpers import head_calc_helpers as helpers
 from utils.helpers.asserts import StepCheck
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -42,7 +44,7 @@ class CaseContext:
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> Iterator[None]:
-    """Запоминает отчет фазы теста на узле: по нему фикстура печатает слепки только при падении."""
+    """Запоминает отчет фазы теста на узле: по нему фикстура логирует слепки только при падении."""
     outcome = yield
     report = outcome.get_result()
     setattr(item, f"rep_{report.when}", report)
@@ -57,28 +59,30 @@ def _has_failed_report(node: pytest.Item) -> bool:
     return False
 
 
-def _print_snapshots(
+def _log_snapshots(
     node: pytest.Item,
     snapshot_before: Dict[str, Optional[TagValue]],
     snapshot_after: Optional[Dict[str, Optional[TagValue]]],
 ) -> None:
-    """Печатает слепки до и после теста в stdout: при падении они попадают в лог пайпа."""
-    print(f"Тест упал: {node.nodeid}")
-    print("Слепок до теста:")
-    print(helpers.format_snapshot_text(snapshot_before))
-    print("Слепок после теста:")
-    if snapshot_after is None:
-        print("Слепок после теста не снят")
-    else:
-        print(helpers.format_snapshot_text(snapshot_after))
+    """Логирует слепки до и после теста: при падении они попадают в лог пайпа."""
+    snapshot_after_text = (
+        "Слепок после теста не снят" if snapshot_after is None else helpers.format_snapshot_text(snapshot_after)
+    )
+    snapshot_log_message = "\n".join(
+        [
+            f"Тест упал: {node.nodeid}",
+            "Слепок до теста:",
+            helpers.format_snapshot_text(snapshot_before),
+            "Слепок после теста:",
+            snapshot_after_text,
+        ]
+    )
+    logger.info(snapshot_log_message)
 
 
-def _create_hmi_client() -> Tuple[HmiClient, requests.Session]:
-    """Создает HMI-клиент и его HTTP-сессию, чтобы закрыть сессию после прогона."""
-    config = HmiClientConfig.from_env()
-    http_session = requests.Session()
-    http_client = HttpClient(config.base_url, timeout_s=config.timeout_s, session=http_session)
-    return HmiClient(config, http_client=http_client), http_session
+def _write_dens_time(hotlink: HotlinkClient, dens_time_tag: str, value: Any, *, invalid: bool) -> None:
+    """Записывает время жизни плотности в тег по websocket."""
+    hotlink.tag_set([{"tag": dens_time_tag, "data": {"value": value, "invalid": invalid}}])
 
 
 def _wait_dens_time_settle() -> None:
@@ -100,21 +104,25 @@ def stabilize_dens_time(env: bool) -> Iterator[None]:
     невалидную плотность, которую ждут тесты. Перед тестами DensTime
     увеличивается, после сессии возвращается исходное значение.
     """
-    client, http_session = _create_hmi_client()
+    timeout_s = timeouts_const.DEFAULT_WAIT_TIMEOUT_S
+    client = HotlinkClient(wait_timeout_s=timeout_s)
+    client.connect()
     dens_time_tag = helpers.tag(head_calc_const.LU_TAG, head_calc_const.ATTR_DENS_TIME)
-    original_value: Optional[Any] = None
+    original_record: Optional[TagValue] = None
+    original_dens_time: Optional[float] = None
     try:
         with allure.step("Стабилизация времени жизни плотности LuRoDistribAlg на сессию тестов"):
-            original_record = client.get(dens_time_tag)
+            client.subscribe([dens_time_tag], timeout_s=timeout_s)
+            original_record = client.wait_value(dens_time_tag, timeout_s=timeout_s)
             original_dens_time = helpers.snapshot_value({dens_time_tag: original_record}, dens_time_tag)
             StepCheck(
                 "Исходное время жизни плотности должно быть валидным числовым значением",
                 "DensTime",
             ).actual(original_dens_time).is_not_none()
             target_dens_time = helpers.stabilized_dens_time(original_dens_time)
-            original_value = original_record.value
-            client.set(dens_time_tag, target_dens_time, invalid=False)
-            applied_record = client.get(dens_time_tag)
+            client.mark_wait_start()
+            _write_dens_time(client, dens_time_tag, target_dens_time, invalid=False)
+            applied_record = client.wait_value(dens_time_tag, timeout_s=timeout_s)
             applied_dens_time = helpers.snapshot_value({dens_time_tag: applied_record}, dens_time_tag)
             StepCheck(
                 "Время жизни плотности должно быть применено на время сессии тестов",
@@ -130,11 +138,16 @@ def stabilize_dens_time(env: bool) -> Iterator[None]:
         yield
     finally:
         try:
-            if original_value is not None:
+            if original_record is not None and original_dens_time is not None:
                 with allure.step("Восстановление исходного времени жизни плотности после сессии тестов"):
-                    client.set(dens_time_tag, original_value, invalid=False)
+                    _write_dens_time(
+                        client,
+                        dens_time_tag,
+                        original_record.value,
+                        invalid=bool(original_record.invalid),
+                    )
         finally:
-            http_session.close()
+            client.close()
 
 
 @pytest.fixture
@@ -198,8 +211,8 @@ def case_context(hotlink: HotlinkClient, request: pytest.FixtureRequest) -> Iter
             height_correction_before=height_correction_before,
         )
     except Exception:
-        # Подготовка упала уже после слепка до теста: печатаем его в лог пайпа
-        _print_snapshots(request.node, snapshot_before, None)
+        # Подготовка упала уже после слепка до теста: логируем его в лог пайпа
+        _log_snapshots(request.node, snapshot_before, None)
         raise
     yield context
 
@@ -215,7 +228,7 @@ def case_context(hotlink: HotlinkClient, request: pytest.FixtureRequest) -> Iter
     finally:
         try:
             if _has_failed_report(request.node):
-                _print_snapshots(request.node, snapshot_before, snapshot_after)
+                _log_snapshots(request.node, snapshot_before, snapshot_after)
         finally:
             with allure.step("Восстановление значений тегов после теста"):
                 helpers.restore_snapshot(hotlink, snapshot_before)
