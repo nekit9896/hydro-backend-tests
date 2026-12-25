@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+import math
+from dataclasses import replace
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sdku_test_tools.clients.ws_client import HotlinkClient
-from sdku_test_tools.utils.errors import WaitTimeoutError
-from sdku_test_tools.utils.records import TagValue
+from sdku_test_tools.utils.errors import SdkuToolsError, WaitTimeoutError
+from sdku_test_tools.utils.records import TagValue, normalize_value
 
 from configs.base import Action, ImitateTimeline, WriteTag
 from constants import head_calc as head_calc_const
-from models.head_calc import DeltaScheduleCheck, HeadDeltaScheduleCase, RecalcCheck, RecalcStep
+from models.head_calc import (
+    DeltaInputs,
+    DeltaScheduleCheck,
+    HeadCalcCase,
+    HeadDeltaScheduleCase,
+    HeadInputs,
+    RecalcCheck,
+    RecalcStep,
+    WriteConfirmation,
+)
+from utils.helpers.asserts import StepCheck
 
 
 def tag(object_tag: str, attr: str) -> str:
@@ -20,13 +31,16 @@ def tag(object_tag: str, attr: str) -> str:
 
 
 def as_float(value: Any) -> Optional[float]:
-    """Приводит значение со стенда к числу; отсутствие значения или иное дают None."""
+    """Приводит значение со стенда к конечному числу; отсутствие, мусор, NaN и бесконечность дают None."""
     if value is None or isinstance(value, bool):
         return None
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    if not math.isfinite(number):
+        return None
+    return number
 
 
 def action_tags(actions: Iterable[Action]) -> List[str]:
@@ -54,9 +68,11 @@ def watched_tags(case: Any) -> List[str]:
 
 
 def snapshot_value(snapshot: Dict[str, Optional[TagValue]], tag_name: str) -> Optional[float]:
-    """Числовое значение тега из слепка; отсутствие записи или значения дают None."""
+    """Конечное число тега из слепка; отсутствие записи, invalid или нечисловое значение дают None."""
     record = snapshot.get(tag_name)
-    return as_float(record.value if record is not None else None)
+    if record is None or record.invalid:
+        return None
+    return as_float(record.value)
 
 
 def action_title(action: Action, object_tag: str) -> str:
@@ -81,11 +97,172 @@ def expected_delta_head(delta_press: Optional[float], ro: Optional[float]) -> Op
     return (delta_press / density) * head_calc_const.HEAD_COEFF
 
 
-def execute_action(hotlink: HotlinkClient, action: Action) -> None:
-    """Выполняет действие теста: записывает значение тега."""
+def write_action(hotlink: HotlinkClient, action: Action, *, timeout_s: Optional[float] = None) -> WriteConfirmation:
+    """Записывает значение действия в hmi-backend и получает WS-эхо этого же тега.
+
+    Границу ожидания mark_wait_start ставит перед вызовом. Ответ tag_set и первое
+    новое значение тега после границы возвращаются фактом: отсутствие ответа,
+    ошибка запроса или таймаут эха не прерывают тест.
+    """
     if not isinstance(action, WriteTag):
         raise TypeError(f"Запись действия {type(action).__name__} через hotlink не поддерживается")
-    hotlink.tag_set([{"tag": action.tag, "data": {"value": action.value, "invalid": action.invalid}}])
+    response: Any = None
+    response_error: Optional[str] = None
+    try:
+        response = hotlink.tag_set([{"tag": action.tag, "data": {"value": action.value, "invalid": action.invalid}}])
+    except SdkuToolsError as error:
+        response_error = f"{type(error).__name__}: {error}"
+    echo_record = wait_recalc_value(hotlink, action.tag, timeout_s=timeout_s)
+    return WriteConfirmation(response=response, response_error=response_error, echo_record=echo_record)
+
+
+def write_confirmation_step(action: WriteTag, object_tag: str) -> str:
+    """Текст промежуточной проверки записи значения атрибута через hmi-backend."""
+    attribute = action_title(action, object_tag)
+    if action.invalid:
+        return (
+            "Промежуточная проверка: После записи тестом нового значения hmi-backend "
+            f"корректно отображает обновлённую запись {attribute} как невалидное значение"
+        )
+    return (
+        "Промежуточная проверка: После записи тестом нового значения hmi-backend "
+        f"корректно отображает обновлённую запись {attribute} = {action.value}"
+    )
+
+
+def check_write_confirmation(
+    soft: List[str],
+    *,
+    action: WriteTag,
+    object_tag: str,
+    confirmation: WriteConfirmation,
+    timeout_s: float,
+) -> None:
+    """Добавляет одну мягкую проверку подтверждения записи: ответ hmi-backend, WS-эхо и значение в общей сводке."""
+    check_step = write_confirmation_step(action, object_tag)
+    field_name = _attr_path(action, object_tag)
+    expected_text = _write_expectation(action, field_name, timeout_s)
+    actual_text, is_confirmed = _write_summary(action, field_name, confirmation, timeout_s)
+    StepCheck(check_step, field_name, failures=soft).actual(is_confirmed).is_true_with_details(
+        expected_text, actual_text
+    )
+
+
+def _write_expectation(action: WriteTag, field_name: str, timeout_s: float) -> str:
+    """Ожидаемые условия подтверждения записи одним текстом для шага проверки."""
+    parts = [
+        "hmi-backend вернул успешный ответ на запись (CALL_ANSWER с message=true)",
+        f"WS-эхо записи получено за {timeout_s} с",
+    ]
+    if action.invalid:
+        parts.append("Запись должна отображаться как невалидное значение (invalid=True)")
+        return "; ".join(parts)
+    parts.append("Запись должна быть валидной (invalid=False)")
+    parts.append(_write_value_expectation(action.value, field_name))
+    return "; ".join(parts)
+
+
+def _write_value_expectation(action_value: Any, field_name: str) -> str:
+    """Ожидаемое сравнение WS-эха с записанным значением."""
+    expected_number = None if isinstance(action_value, (bool, str)) else as_float(action_value)
+    if expected_number is None:
+        return f"{field_name} = {normalize_value(action_value)} после нормализации значения"
+    return f"{field_name} = {expected_number} с допуском {head_calc_const.WRITE_CONFIRM_TOLERANCE}"
+
+
+def _write_response_text(confirmation: WriteConfirmation) -> str:
+    """Текст ответа на tag_set: успех, иное значение, ошибка запроса или отсутствие ответа."""
+    if confirmation.response_error is not None:
+        return f"Ошибка tag_set: {confirmation.response_error}"
+    if confirmation.response is True:
+        return "Ответ tag_set: True (успешно)"
+    return f"Ответ tag_set: {confirmation.response!r} (успешный ответ не получен)"
+
+
+def _write_summary(
+    action: WriteTag,
+    field_name: str,
+    confirmation: WriteConfirmation,
+    timeout_s: float,
+) -> Tuple[str, bool]:
+    """Фактическая сводка подтверждения записи и общий итог: выполнены ли все условия."""
+    response_text = _write_response_text(confirmation)
+    response_is_true = confirmation.response is True and confirmation.response_error is None
+    echo_record = confirmation.echo_record
+    if echo_record is None:
+        unverified_text = "invalid и значение записи не проверены"
+        summary = f"{response_text}; WS-эхо записи не пришло за {timeout_s} с; {unverified_text}"
+        return summary, False
+
+    if action.invalid:
+        is_invalid = echo_record.invalid is True
+        invalid_text = (
+            f"invalid={echo_record.invalid!r}, запись отображается как невалидное значение"
+            if is_invalid
+            else f"invalid={echo_record.invalid!r}, запись не отображается как невалидное значение"
+        )
+        return f"{response_text}; WS-эхо записи получено; {invalid_text}", response_is_true and is_invalid
+
+    invalid_is_false = echo_record.invalid is False
+    value_text, value_matches = _write_value_summary(action.value, field_name, echo_record.value)
+    summary = f"{response_text}; WS-эхо записи получено; invalid={echo_record.invalid!r}; {value_text}"
+    return summary, response_is_true and invalid_is_false and value_matches
+
+
+def _write_value_summary(action_value: Any, field_name: str, record_value: Any) -> Tuple[str, bool]:
+    """Сводка сравнения WS-эха с записанным значением и итог сравнения."""
+    expected_number = None if isinstance(action_value, (bool, str)) else as_float(action_value)
+    if expected_number is None:
+        expected_text = normalize_value(action_value)
+        actual_text = normalize_value(record_value)
+        matches = actual_text == expected_text
+        status = "совпадает" if matches else "не совпадает"
+        return (
+            f"{field_name}: ожидалось {expected_text}, получено {actual_text} после нормализации - {status}",
+            matches,
+        )
+    actual_number = as_float(record_value)
+    tolerance = head_calc_const.WRITE_CONFIRM_TOLERANCE
+    if actual_number is None:
+        return (
+            f"{field_name}: ожидалось {expected_number} с допуском {tolerance}, "
+            f"получено {record_value!r} - не число, не совпадает",
+            False,
+        )
+    matches = abs(actual_number - expected_number) <= tolerance
+    status = "совпадает" if matches else "не совпадает"
+    return (
+        f"{field_name}: ожидалось {expected_number} с допуском {tolerance}, получено {actual_number} - {status}",
+        matches,
+    )
+
+
+def target_check_step(check_step: str) -> str:
+    """Добавляет префикс целевой проверки расчета к названию шага"""
+    prefix = head_calc_const.TARGET_CHECK_PREFIX
+    if check_step.startswith(prefix):
+        return check_step
+    return f"{prefix}{check_step}"
+
+
+def expected_calc_text(case: HeadCalcCase | HeadDeltaScheduleCase, case_context: Any) -> str:
+    """Текст ожидаемого расчета с живыми значениями для описания теста в отчете."""
+    if isinstance(case, HeadDeltaScheduleCase):
+        formula = f"HeadDelta = (PressDelta / Ro) * {head_calc_const.HEAD_COEFF}"
+        return _format_expected_calc_text(formula, delta_recalc_steps(case, case_context))
+    if isinstance(case, HeadCalcCase):
+        formula = f"Head = (Press / Ro) * {head_calc_const.HEAD_COEFF} + Height"
+        return _format_expected_calc_text(formula, head_recalc_steps(case, case_context))
+    raise TypeError(f"Тип конфига {type(case).__name__} не поддерживается для ожидаемого расчета")
+
+
+def _format_expected_calc_text(formula: str, recalc_steps: Tuple[RecalcStep, ...]) -> str:
+    """Текст ожидаемого расчета: формула и ожидания пересчетов после каждой записи теста."""
+    lines = [f"Формула: {formula}"]
+    for step in recalc_steps:
+        for check in step.checks:
+            lines.append(f"После записи {step.action.tag}: {check.calc_text}")
+    return "\n".join(lines)
 
 
 def wait_recalc_value(
@@ -106,8 +283,7 @@ def wait_recalc_value(
 
 
 def take_snapshot(hotlink: HotlinkClient, tags: List[str]) -> Dict[str, Optional[TagValue]]:
-    """Снимает слепок текущих значений тегов: подписка отдает снимок сервера по каждому тегу."""
-    hotlink.subscribe(tags)
+    """Снимает слепок текущих известных значений тегов; подписка на теги выполняется отдельно."""
     return {item: hotlink.last_value(item) for item in tags}
 
 
@@ -140,15 +316,25 @@ def _action_tag(action: Action) -> str:
 
 
 def calc_density(ro: Optional[float]) -> float:
-    """Плотность для расчета: при отсутствующей или слишком низкой берется минимальная."""
-    if ro is None or ro < head_calc_const.MIN_DENSITY:
+    """Плотность для расчета: отсутствующая, нечисловая или слишком низкая заменяется минимальной."""
+    density = as_float(ro)
+    if density is None or density < head_calc_const.MIN_DENSITY:
         return head_calc_const.MIN_DENSITY
-    return ro
+    return density
 
 
 def schedule_density(ro_schedule: Optional[float], ro: Optional[float]) -> float:
     """Плотность для расчета плановых отклонений: плановая, иначе фактическая, иначе минимальная."""
-    return calc_density(ro_schedule if ro_schedule is not None else ro)
+    scheduled_density = as_float(ro_schedule)
+    if scheduled_density is not None:
+        return calc_density(scheduled_density)
+    return calc_density(ro)
+
+
+def stabilized_dens_time(dens_time_s: float) -> int:
+    """Время жизни плотности на сессию тестов: не меньше порога и больше исходного с запасом."""
+    grown_s = int(dens_time_s * head_calc_const.DENS_TIME_GROW_FACTOR + head_calc_const.DENS_TIME_GROW_RESERVE_S)
+    return max(head_calc_const.DENS_TIME_STABILIZE_MIN_S, grown_s)
 
 
 def head_recalc_steps(case: Any, case_context: Any) -> Tuple[RecalcStep, ...]:
@@ -158,7 +344,7 @@ def head_recalc_steps(case: Any, case_context: Any) -> Tuple[RecalcStep, ...]:
     значений. Входы, которые тест еще не записал, берутся из значений стенда до
     теста. Ожидание итогового пересчета строится от записанных тестом значений.
     """
-    inputs = _HeadInputs(
+    inputs = HeadInputs(
         press=case_context.press_before,
         ro=case_context.ro_before,
         height_correction=case_context.height_correction_before,
@@ -180,17 +366,7 @@ def head_recalc_steps(case: Any, case_context: Any) -> Tuple[RecalcStep, ...]:
     return tuple(intermediate_expected_steps) + (_head_final_step(case, case_context, last_action),)
 
 
-@dataclass
-class _HeadInputs:
-    """Входы формулы напора на момент после очередной записи теста."""
-
-    press: Optional[float]
-    ro: Optional[float]
-    height_correction: Optional[float]
-    manual: bool
-
-
-def _head_inputs_after(case: Any, action: WriteTag, inputs: _HeadInputs) -> _HeadInputs:
+def _head_inputs_after(case: Any, action: WriteTag, inputs: HeadInputs) -> HeadInputs:
     """Входы формулы напора после записи теста."""
     action_attr = _attr_path(action, case.object_tag)
     value = None if action.invalid else as_float(action.value)
@@ -205,12 +381,12 @@ def _head_inputs_after(case: Any, action: WriteTag, inputs: _HeadInputs) -> _Hea
     return inputs
 
 
-def _head_height(inputs: _HeadInputs, case_context: Any) -> Optional[float]:
+def _head_height(inputs: HeadInputs, case_context: Any) -> Optional[float]:
     """Высотная отметка для расчета: ручная в ручном режиме, иначе отметка стенда."""
     return inputs.height_correction if inputs.manual else case_context.height_before
 
 
-def _head_intermediate_step(case: Any, case_context: Any, action: WriteTag, inputs: _HeadInputs) -> RecalcStep:
+def _head_intermediate_step(case: Any, case_context: Any, action: WriteTag, inputs: HeadInputs) -> RecalcStep:
     """Ожидание промежуточного пересчета напора после одной записи теста."""
     height = _head_height(inputs, case_context)
     expected_value = None if inputs.press is None or height is None else expected_head(inputs.press, inputs.ro, height)
@@ -248,16 +424,25 @@ def _head_final_step(case: Any, case_context: Any, action: WriteTag) -> RecalcSt
     return RecalcStep(action=action, checks=(check,))
 
 
-def delta_recalc_steps(
-    case: Any,
-    case_context: Any,
-    checks: Tuple[DeltaScheduleCheck, ...],
-) -> Tuple[RecalcStep, ...]:
+def _delta_schedule_checks(case: HeadDeltaScheduleCase) -> Tuple[DeltaScheduleCheck, ...]:
+    """Проверки планового отклонения напора, задаваемые конфигом."""
+    return (
+        DeltaScheduleCheck(
+            check_step=case.check_step,
+            head_attr=case.head_attr,
+            press_attr=case.press_attr,
+            press_delta=case.press_delta,
+        ),
+    )
+
+
+def delta_recalc_steps(case: HeadDeltaScheduleCase, case_context: Any) -> Tuple[RecalcStep, ...]:
     """Ожидания пересчетов плановых отклонений напора: промежуточные и итоговые.
 
     Запись каждого входа пересчитывает все плановые отклонения напора. Входы,
     которые тест еще не записал, берутся из значений стенда до теста.
     """
+    checks = _delta_schedule_checks(case)
     inputs = _delta_inputs_before(case, case_context, checks)
 
     intermediate_expected_steps: List[RecalcStep] = []
@@ -275,18 +460,9 @@ def delta_recalc_steps(
     return tuple(intermediate_expected_steps) + (_delta_final_step(case, last_action, checks, inputs),)
 
 
-@dataclass
-class _DeltaInputs:
-    """Входы расчета плановых отклонений на момент после очередной записи теста."""
-
-    press_deltas: Dict[str, Optional[float]]
-    ro_schedule: Optional[float]
-    ro: Optional[float]
-
-
-def _delta_inputs_before(case: Any, case_context: Any, checks: Tuple[DeltaScheduleCheck, ...]) -> _DeltaInputs:
+def _delta_inputs_before(case: Any, case_context: Any, checks: Tuple[DeltaScheduleCheck, ...]) -> DeltaInputs:
     """Входы расчета плановых отклонений до действий теста."""
-    return _DeltaInputs(
+    return DeltaInputs(
         press_deltas={
             item.press_attr: snapshot_value(case_context.snapshot_before, tag(case.object_tag, item.press_attr))
             for item in checks
@@ -298,7 +474,7 @@ def _delta_inputs_before(case: Any, case_context: Any, checks: Tuple[DeltaSchedu
     )
 
 
-def _delta_inputs_after(case: Any, action: WriteTag, inputs: _DeltaInputs) -> _DeltaInputs:
+def _delta_inputs_after(case: Any, action: WriteTag, inputs: DeltaInputs) -> DeltaInputs:
     """Входы расчета плановых отклонений после записи теста."""
     action_attr = _attr_path(action, case.object_tag)
     value = None if action.invalid else as_float(action.value)
@@ -315,7 +491,7 @@ def _delta_intermediate_step(
     case: Any,
     action: WriteTag,
     checks: Tuple[DeltaScheduleCheck, ...],
-    inputs: _DeltaInputs,
+    inputs: DeltaInputs,
 ) -> RecalcStep:
     """Ожидания промежуточных пересчетов плановых отклонений после одной записи теста."""
     density = schedule_density(inputs.ro_schedule, inputs.ro)
@@ -341,7 +517,7 @@ def _delta_final_step(
     case: Any,
     action: WriteTag,
     checks: Tuple[DeltaScheduleCheck, ...],
-    inputs: _DeltaInputs,
+    inputs: DeltaInputs,
 ) -> RecalcStep:
     """Ожидания итоговых пересчетов плановых отклонений от записанных действием теста значений.
 
@@ -402,8 +578,8 @@ def _head_check(
             state_check_step = f"Промежуточный расчет напора после записи {title} должен быть рассчитан"
         calc_text = f"Head = ({press} / {density}) * {head_calc_const.HEAD_COEFF} + {height} = {expected_value}"
     return RecalcCheck(
-        check_step=check_step,
-        state_check_step=state_check_step,
+        check_step=target_check_step(check_step),
+        state_check_step=target_check_step(state_check_step),
         field_name="Head.invalid" if expected_invalid else "Head",
         tag=tag(object_tag, head_calc_const.ATTR_HEAD),
         expected_value=None if expected_invalid else expected_value,
@@ -439,8 +615,8 @@ def _delta_check(
             state_check_step = f"Промежуточный расчет {item.head_attr} после записи {title} должен быть рассчитан"
         calc_text = f"{item.head_attr} = ({press_delta} / {density}) * {head_calc_const.HEAD_COEFF} = {expected_value}"
     return RecalcCheck(
-        check_step=check_step,
-        state_check_step=state_check_step,
+        check_step=target_check_step(check_step),
+        state_check_step=target_check_step(state_check_step),
         field_name=item.head_attr,
         tag=tag(object_tag, item.head_attr),
         expected_value=None if expected_invalid else expected_value,

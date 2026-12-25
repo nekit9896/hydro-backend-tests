@@ -50,22 +50,23 @@ class StepMessageBuilder:
         self.check_step = check_step
         self.field_name = field_name
 
-    def _build_message(self, message_parts) -> str:
-        """
-        Собирает сообщение из списка с нужным разделителем
-        """
-        return "\n".join([self.check_step] + message_parts)
+    def _build_message(self, message_parts: List[str]) -> str:
+        """Собирает сообщение шага: части разделены пробелом, каждая завершена знаком конца предложения."""
+        parts = [self._complete_sentence(self.check_step)]
+        parts.extend(self._complete_sentence(part) for part in message_parts)
+        return " ".join(parts)
+
+    @staticmethod
+    def _complete_sentence(text: str) -> str:
+        """Добавляет точку в конце части, не меняя её содержимое и уже стоящий знак конца предложения."""
+        if text.endswith("."):
+            return text
+        return f"{text}."
 
     @staticmethod
     def _format_val(val: Any) -> str:
-        """
-        Вспомогательная функция для аккуратного форматирования значения в сообщении.
-        Она пытается использовать repr(), но на случай исключения возвращает str().
-        """
-        try:
-            return str(val)
-        except TypeError:
-            return repr(val)
+        """Форматирует значение однозначно: строки с кавычками и экранированием, числа и bool читаемо."""
+        return repr(val)
 
     @staticmethod
     def _item_count(val: Any) -> int:
@@ -164,25 +165,29 @@ class StepMessageBuilder:
 
     def is_between_msg(self, act_value: Any, lower_bound: Any, upper_bound: Any) -> str:
         message_parts = [
-            f"Ожидаемый результат: "
-            f"Значение в поле {self.field_name} должно быть в диапазоне [{lower_bound}, {upper_bound}]",
+            f"Ожидаемый результат: Значение в поле {self.field_name} должно быть в диапазоне "
+            f"[{self._format_val(lower_bound)}, {self._format_val(upper_bound)}]",
             f"Фактический результат: {self.field_name} = {self._format_val(act_value)}",
         ]
         return self._build_message(message_parts)
 
     def does_not_contain_msg(self, objects_list: List[ObjectType], forbidden_object: ObjectType) -> str:
         message_parts = [
-            f"Ожидаемый результат: Список элементов: {objects_list}",
-            f"Не содержит элемента: {forbidden_object}",
+            f"Ожидаемый результат: Список элементов: {self._format_val(objects_list)}",
+            f"Не содержит элемента: {self._format_val(forbidden_object)}",
         ]
         return self._build_message(message_parts)
 
     def contains_msg(self, container: Any, expected_item: Any) -> str:
         if isinstance(container, str):
-            message_parts = [f"Ожидаемый результат:\n строка: '{container}' содержит подстроку '{expected_item}'"]
+            message_parts = [
+                f"Ожидаемый результат: строка: {self._format_val(container)} "
+                f"содержит подстроку {self._format_val(expected_item)}"
+            ]
         else:
             message_parts = [
-                f"Ожидаемый результат:\n список: {self._format_val(container)} содержит элемент {expected_item}"
+                f"Ожидаемый результат: список: {self._format_val(container)} "
+                f"содержит элемент {self._format_val(expected_item)}"
             ]
         return self._build_message(message_parts)
 

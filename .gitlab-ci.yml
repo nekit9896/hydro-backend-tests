@@ -9,9 +9,8 @@
 #   integration_hydro_calc - интеграционные тесты hydro-calculation: pytest,
 #               публикация отчета в TestOps, ссылка в конце лога
 #
-# Тестовые джобы (шаблон .test-job) запускаются только в пайплайне, созданном
-# вручную через Run pipeline: джоба стартует автоматически;
-# на push/MR/tag и по расписанию тестовых джоб нет; повторов нет (retry: 0).
+# Тестовые джобы (шаблон .test-job) создаются в каждом пайплайне (push, MR, tag,
+# web/Run pipeline, schedule и т.п.), запускаются пока только вручную.
 # Переменные:
 #   STAND        обязательная для тестовых джоб: имя стенда, например dev03
 #                (словарь стендов - constants/stand.py);
@@ -79,12 +78,13 @@ smoke_image:
     - if: $CI_COMMIT_TAG
 
 # -------------------------------------------------------------
-# Тестовые джобы: ручной Run pipeline
+# Тестовые джобы: создаются в каждом пайплайне, запускаются только вручную
 # -------------------------------------------------------------
 .test-job:
   extends: [.default, .in-tools-image]
   stage: test
   retry: 0
+  allow_failure: false
   variables:
     PYTEST_ARGS: ""
   script:
@@ -100,7 +100,7 @@ integration_hydro_calc:
   variables:
     PYTEST_ARGS: "integr_hydro_calc_tests -m integration -q"
   rules:
-    - if: $CI_PIPELINE_SOURCE == "web"
+    - when: manual
 
 # Будущие джобы (integration_hydro_mod_hist, system) подключаются по этому же
-# шаблону .test-job и запускаются только через ручной Run pipeline, пока триггеры не согласованы.
+# шаблону .test-job: создаются в каждом пайплайне и запускаются пока только вручную;

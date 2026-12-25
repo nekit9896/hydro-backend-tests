@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
+
+from sdku_test_tools.utils.records import TagValue
 
 from configs.base import BaseCaseConfig, WriteTag
 from models.tnsvhydro_kip_objects import KipObject
@@ -59,6 +61,37 @@ class RecalcStep:
     action: WriteTag
     # Ожидания пересчетов по тегам-результатам
     checks: Tuple[RecalcCheck, ...]
+
+
+@dataclass(frozen=True)
+class WriteConfirmation:
+    """Подтверждение записи тестом одного значения: ответ hmi-backend и WS-эхо тега."""
+
+    # Значение ответа CALL_ANSWER на tag_set: True при успешной записи
+    response: Any
+    # Текст ошибки запроса tag_set, если ответ не получен
+    response_error: Optional[str]
+    # Первое новое значение тега после границы ожидания; None при таймауте эха
+    echo_record: Optional[TagValue]
+
+
+@dataclass
+class HeadInputs:
+    """Входы формулы напора на момент после очередной записи теста."""
+
+    press: Optional[float]
+    ro: Optional[float]
+    height_correction: Optional[float]
+    manual: bool
+
+
+@dataclass
+class DeltaInputs:
+    """Входы расчета плановых отклонений на момент после очередной записи теста."""
+
+    press_deltas: Dict[str, Optional[float]]
+    ro_schedule: Optional[float]
+    ro: Optional[float]
 
 
 @dataclass(frozen=True)
