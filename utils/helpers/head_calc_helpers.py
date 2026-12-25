@@ -238,7 +238,7 @@ def _write_value_summary(action_value: Any, field_name: str, record_value: Any) 
 
 
 def target_check_step(check_step: str) -> str:
-    """Добавляет префикс целевой проверки расчета к названию шага ровно один раз."""
+    """Добавляет префикс целевой проверки расчета к названию шага"""
     prefix = head_calc_const.TARGET_CHECK_PREFIX
     if check_step.startswith(prefix):
         return check_step
