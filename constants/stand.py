@@ -1,4 +1,7 @@
-"""Стенды автотестов: словарь стендов, адреса сервисов и подстановка URL из STAND."""
+"""Стенды автотестов: адреса сервисов и подстановка URL из STAND.
+
+Хост сервиса строится по единой формуле <сервис>.<имя стенда>.scada.local.
+"""
 
 from __future__ import annotations
 
@@ -13,16 +16,20 @@ STAND_ENV = "STAND"
 # Схема URL сервисов стенда
 STAND_SCHEME = "https"
 
-# Словарь стендов: имя стенда -> хост
-STAND_HOSTS: Dict[str, str] = {
-    "dev03": "dev-03.scada.local",
-}
+# Домен, к которому относится имя стенда в хосте сервиса
+STAND_HOST_SUFFIX = ".scada.local"
 
 # Названия сервисов
 SERVICE_HMI_BACKEND = "hmi-backend"
 SERVICE_HYDRO_CALCULATION = "hydro-calculation"
 SERVICE_HYDRO_HISTORY_AND_MODEL = "hydro-history-and-model"
 SERVICE_ALARM_SERVICE = "alarm-service"
+SERVICE_DATA_MANAGER = "data-manager"
+SERVICE_CSPA_IMPEXP = "cspa-impexp"
+
+# Переменные окружения с URL сервисов, используемых подготовкой конфигурации стенда
+DATA_MANAGER_URL_ENV = "DATA_MANAGER_URL"
+CSPA_IMPEXP_URL_ENV = "CSPA_IMPEXP_URL"
 
 # Соответствие переменных окружения URL сервисов именам сервисов
 URL_ENV_BY_SERVICE: Dict[str, str] = {
@@ -31,6 +38,8 @@ URL_ENV_BY_SERVICE: Dict[str, str] = {
     "HYDRO_CALC_URL": SERVICE_HYDRO_CALCULATION,
     "HYDRO_HIST_URL": SERVICE_HYDRO_HISTORY_AND_MODEL,
     "ALARM_SERVICE_URL": SERVICE_ALARM_SERVICE,
+    DATA_MANAGER_URL_ENV: SERVICE_DATA_MANAGER,
+    CSPA_IMPEXP_URL_ENV: SERVICE_CSPA_IMPEXP,
 }
 
 
@@ -40,41 +49,40 @@ def get_stand() -> str:
     stand = raw.strip()
     if not stand:
         raise ConfigError(
-            f"Не задана обязательная переменная {STAND_ENV} (например, dev03)",
+            f"Не задана обязательная переменная {STAND_ENV} (например, dev-03)",
             context={"variable": STAND_ENV},
         )
     return stand
 
 
 def resolve_stand_host(stand: Optional[str] = None) -> str:
-    """Возвращает хост стенда по имени; регистр и краевые пробелы не важны.
+    """Возвращает хост стенда по формуле <имя стенда>.scada.local.
 
-    Без аргумента имя стенда берется из STAND. Неизвестный стенд - ConfigError
-    с перечнем известных стендов.
+    Без аргумента имя стенда берется из STAND. Пустое имя стенда - ConfigError.
     """
     stand_name = get_stand() if stand is None else stand.strip()
-    hosts = _stand_hosts_by_name()
-    host = hosts.get(stand_name.lower())
-    if host is None:
-        known_stands = ", ".join(sorted(hosts))
+    if not stand_name:
         raise ConfigError(
-            f"Неизвестный стенд {stand_name!r}; известные стенды: {known_stands}",
-            context={"stand": stand_name, "known_stands": known_stands},
+            f"Не задана обязательная переменная {STAND_ENV}",
+            context={"variable": STAND_ENV},
         )
-    return host
-
-
-def _stand_hosts_by_name() -> Dict[str, str]:
-    """Возвращает хосты стендов по нормализованным именам (регистр и пробелы не важны)."""
-    hosts: Dict[str, str] = {}
-    for name, host in STAND_HOSTS.items():
-        hosts[name.strip().lower()] = host
-    return hosts
+    return f"{stand_name.lower()}{STAND_HOST_SUFFIX}"
 
 
 def build_service_url(service: str, path: str = "") -> str:
-    """Строит https-URL сервиса на стенде из STAND с необязательным путем."""
+    """Строит https-URL сервиса на стенде из STAND по формуле с необязательным путем."""
     return _build_service_url(service, resolve_stand_host(), path)
+
+
+def get_service_url(env_name: str) -> str:
+    """Возвращает непустой URL сервиса из переменной окружения; пусто или нет - ConfigError."""
+    url = (os.environ.get(env_name) or "").strip()
+    if not url:
+        raise ConfigError(
+            f"Не задан URL сервиса в переменной {env_name}; задайте переменную или стенд {STAND_ENV}",
+            context={"variable": env_name},
+        )
+    return url.rstrip("/")
 
 
 def apply_stand_env() -> None:
@@ -82,7 +90,6 @@ def apply_stand_env() -> None:
 
     Если STAND не задан или пуст, ничего не делает. Явно заданные значения
     переменных (из .env или CI) имеют приоритет и не перезаписываются.
-    Неизвестный стенд - ConfigError.
     """
     raw_stand = os.environ.get(STAND_ENV, "").strip()
     if not raw_stand:

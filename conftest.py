@@ -11,13 +11,17 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
+import allure
 import pytest
 from sdku_test_tools.fixtures.allure_fixtures import apply_hierarchy
 from sdku_test_tools.fixtures.config_registry import discover_configs, parametrize_by_annotation
 from sdku_test_tools.fixtures.env_fixtures import make_env_fixture
 from sdku_test_tools.fixtures.slots import cleanup_slot, health_check_slot
 
+from clients import stand_config as stand_config_client
 from constants import stand as stand_const
+from constants import stand_config as stand_config_const
+from utils.helpers import stand_config_helpers as stand_config_helpers
 
 # Пакет конфигов тестов; сканируется рекурсивно при старте сессии.
 CONFIGS_PACKAGE = "configs"
@@ -35,6 +39,34 @@ _PARENT_SUITE_BY_DIR: Dict[str, str] = {
 }
 # Фикстура загрузки .env при старте сессии (переменные gitlab ci приоритетнее)."""
 env = make_env_fixture()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def apply_default_tag_values(env: bool) -> None:
+    """Заполняет теги конфигурации стенда значениями по умолчанию до первого теста сессии.
+
+    Скачивает из TestOps вложение с файлом дефолтных значений тегов <проект>_tag_values.json,
+    проверяет наличие проекта TNSVHYDRO в data-manager и загружает полученные
+    записи в cspa-impexp. Выполняется один раз за сессию для всех тестов гидроуклона;
+    ошибка получения или загрузки конфигурации прерывает прогон.
+    """
+    stand_const.apply_stand_env()
+    project_name = stand_config_const.PROJECT_NAME
+    expected_filename = stand_config_helpers.default_tag_values_filename(project_name)
+    client = stand_config_client.build_stand_config_client()
+    with allure.step("Подготовка конфигурации стенда значениями тегов по умолчанию"):
+        with allure.step(f"Скачивание файла дефолтных значений {expected_filename} из TestOps"):
+            attachment_id, records = client.download_default_records(project_name)
+        with allure.step(f"Проверка наличия проекта {project_name} в data-manager"):
+            project_id = client.find_project_id(project_name)
+        with allure.step("Загрузка значений тегов по умолчанию в cspa-impexp"):
+            messages = client.upload_default_records(records)
+        summary = (
+            f"Файл дефолтных значений: {expected_filename}; "
+            f"Записей значений тегов: {len(records)}; id вложения: {attachment_id}; "
+            f"id проекта {project_name}: {project_id}; сообщений сервиса: {len(messages)}"
+        )
+        allure.attach(summary, name="Сводка загрузки конфигурации стенда", attachment_type=allure.attachment_type.TEXT)
 
 
 @pytest.fixture(autouse=True)
