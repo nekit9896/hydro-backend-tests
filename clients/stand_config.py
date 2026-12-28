@@ -6,7 +6,6 @@ from typing import Any, List, Mapping, Optional, Tuple
 from urllib.parse import quote
 
 import requests
-from sdku_test_tools.clients.http_client import HttpClient
 from sdku_test_tools.constants import HTTP_SUCCESS_STATUS_MAX, HTTP_SUCCESS_STATUS_MIN
 from sdku_test_tools.utils.errors import SdkuToolsError
 from sdku_test_tools.utils.tls import disable_verification
@@ -26,46 +25,45 @@ class StandConfigClient:
 
     def __init__(
         self,
-        testops_client: HttpClient,
-        data_manager_client: HttpClient,
+        testops_base_url: str,
+        data_manager_base_url: str,
         impexp_base_url: str,
         *,
         timeout_s: float = stand_config_const.HTTP_TIMEOUT_S,
-        impexp_session: Optional[Any] = None,
+        session: Optional[Any] = None,
     ) -> None:
-        """Сохраняет GET-клиенты сервисов, адрес загрузки и таймаут запросов подготовки."""
-        self._testops_client = testops_client
-        self._data_manager_client = data_manager_client
+        """Сохраняет адреса сервисов, session и таймаут запросов подготовки."""
+        self._testops_base_url = testops_base_url.rstrip("/")
+        self._data_manager_base_url = data_manager_base_url.rstrip("/")
         self._impexp_url = f"{impexp_base_url.rstrip('/')}{stand_config_const.IMPEXP_TAG_VALUES_PATH}"
         self._timeout_s = timeout_s
-        self._impexp_session: Any = impexp_session if impexp_session is not None else requests.Session()
-        disable_verification(self._impexp_session)
+        self._session: Any = session if session is not None else requests.Session()
+        disable_verification(self._session)
 
     def download_default_records(self, project_name: str) -> Tuple[Any, List[Any]]:
         """Скачивает файл дефолтных значений тегов проекта из TestOps и возвращает его id и записи."""
         expected_filename = helpers.default_tag_values_filename(project_name)
-        attachments_path = stand_config_const.TESTOPS_ATTACHMENTS_PATH.format(
-            case_id=stand_config_const.TESTOPS_CASE_ID_TNSVHYDRO_VALUES
-        )
+        case_id = stand_config_const.TESTOPS_CASE_ID_TNSVHYDRO_VALUES
+        attachments_path = stand_config_const.TESTOPS_ATTACHMENTS_PATH.format(case_id=case_id)
         attachments_payload = self._get_json(
-            self._testops_client,
+            self._testops_base_url,
             attachments_path,
             description="список вложений тест-кейса TestOps",
         )
         attachment_id = helpers.select_attachment_id(
             attachments_payload,
             expected_filename=expected_filename,
-            case_id=stand_config_const.TESTOPS_CASE_ID_TNSVHYDRO_VALUES,
+            case_id=case_id,
         )
         attachment_path = stand_config_const.TESTOPS_ATTACHMENT_PATH.format(
-            case_id=stand_config_const.TESTOPS_CASE_ID_TNSVHYDRO_VALUES,
+            case_id=case_id,
             attachment_id=quote(str(attachment_id), safe=""),
         )
         download_params = {
             stand_config_const.TESTOPS_ATTACHMENT_DOWNLOAD_PARAM: stand_config_const.TESTOPS_ATTACHMENT_DOWNLOAD_VALUE,
         }
         records_payload = self._get_json(
-            self._testops_client,
+            self._testops_base_url,
             attachment_path,
             description=f"вложение дефолтных значений {expected_filename} тест-кейса TestOps",
             params=download_params,
@@ -76,7 +74,7 @@ class StandConfigClient:
     def find_project_id(self, project_name: str) -> Any:
         """Проверяет наличие проекта в data-manager и возвращает его id."""
         payload = self._get_json(
-            self._data_manager_client,
+            self._data_manager_base_url,
             stand_config_const.DATA_MANAGER_PROJECTS_PATH,
             description="список проектов data-manager",
         )
@@ -85,7 +83,14 @@ class StandConfigClient:
     def upload_default_records(self, records: List[Any]) -> List[str]:
         """Загружает записи значений тегов в cspa-impexp и возвращает сообщения сервиса."""
         path = stand_config_const.IMPEXP_TAG_VALUES_PATH
-        response = self._send_upload_request(records)
+        response = self._send_request(
+            "PUT",
+            self._impexp_url,
+            path=path,
+            description="загрузка значений тегов по умолчанию в cspa-impexp",
+            json_body=records,
+            headers={stand_config_const.CONTENT_TYPE_HEADER: stand_config_const.JSON_CONTENT_TYPE},
+        )
         payload = self._parse_success_response(
             response,
             method="PUT",
@@ -96,33 +101,50 @@ class StandConfigClient:
 
     def _get_json(
         self,
-        client: HttpClient,
+        base_url: str,
         path: str,
         *,
         description: str,
         params: Optional[Mapping[str, Any]] = None,
     ) -> Any:
-        """Выполняет GET, проверяет статус 2xx и разбирает JSON-тело ответа."""
-        response = client.get(path, params=params, timeout_s=self._timeout_s)
+        """Выполняет GET с явным verify=False, проверяет статус 2xx и разбирает JSON-тело."""
+        url = f"{base_url.rstrip('/')}/{path.lstrip('/')}"
+        response = self._send_request(
+            "GET",
+            url,
+            path=path,
+            description=description,
+            params=params,
+        )
         return self._parse_success_response(response, method="GET", path=path, description=description)
 
-    def _send_upload_request(self, records: List[Any]) -> Any:
-        """Отправляет PUT в cspa-impexp, не раскрывая тело запроса и URL в ошибке."""
-        path = stand_config_const.IMPEXP_TAG_VALUES_PATH
+    def _send_request(
+        self,
+        method: str,
+        url: str,
+        *,
+        path: str,
+        description: str,
+        params: Optional[Mapping[str, Any]] = None,
+        json_body: Any = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> Any:
+        """Отправляет запрос с явным verify=False и обезличенной транспортной ошибкой без URL и тела."""
         try:
-            return self._impexp_session.request(
-                "PUT",
-                self._impexp_url,
-                json=records,
-                headers={stand_config_const.CONTENT_TYPE_HEADER: stand_config_const.JSON_CONTENT_TYPE},
+            return self._session.request(
+                method,
+                url,
+                params=params,
+                json=json_body,
+                headers=headers,
                 timeout=self._timeout_s,
-                allow_redirects=False,
+                verify=False,
             )
         except requests.RequestException as error:
             error_type = type(error).__name__
         raise StandConfigError(
-            f"Загрузка значений тегов по умолчанию в cspa-impexp: ошибка HTTP-запроса PUT {path} ({error_type})",
-            context={"method": "PUT", "path": path, "reason": error_type},
+            f"{description}: ошибка HTTP-запроса {method} {path} ({error_type})",
+            context={"method": method, "path": path, "reason": error_type},
         )
 
     def _parse_success_response(self, response: Any, *, method: str, path: str, description: str) -> Any:
@@ -139,10 +161,8 @@ def build_stand_config_client() -> StandConfigClient:
     """Создаёт клиент по URL сервисов из окружения после подстановки URL по STAND."""
     timeout_s = stand_config_const.HTTP_TIMEOUT_S
     return StandConfigClient(
-        testops_client=HttpClient(_testops_base_url(), timeout_s=timeout_s),
-        data_manager_client=HttpClient(
-            stand_const.get_service_url(stand_const.DATA_MANAGER_URL_ENV), timeout_s=timeout_s
-        ),
+        testops_base_url=_testops_base_url(),
+        data_manager_base_url=stand_const.get_service_url(stand_const.DATA_MANAGER_URL_ENV),
         impexp_base_url=stand_const.get_service_url(stand_const.CSPA_IMPEXP_URL_ENV),
         timeout_s=timeout_s,
     )
