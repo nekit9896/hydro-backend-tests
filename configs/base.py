@@ -135,6 +135,8 @@ class BaseCaseConfig:
     expected: Tuple[ExpectedResult, ...] = ()
     wait_timeout_s: Optional[float] = None
     skip_reason: Optional[str] = None
+    # Текст блока "Дополнительная информация: …" для отчета: расхождения ТЗ и кода
+    additional_info: str = ""
 
     def __post_init__(self) -> None:
         """Проверяет config_name, case_conflu, description и wait_timeout_s."""

@@ -33,4 +33,6 @@ def _apply_allure(config: HeadCalcCase | HeadDeltaScheduleCase, case_context: An
     allure.dynamic.title(f"[{config.algorithm}] {config.title} для тега {config.object_tag}")
     expected_calc_block = f"Ожидаемый расчет:\n{helpers.expected_calc_text(config, case_context)}"
     description = f"{config.description}\n\n{expected_calc_block}" if config.description else expected_calc_block
+    if config.additional_info:
+        description = f"{description}\n\n{config.additional_info}"
     allure.dynamic.description(description)
