@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any, List, Mapping, Optional, Tuple
 from urllib.parse import quote
 
@@ -93,8 +94,6 @@ class StandConfigClient:
         )
         payload = self._parse_success_response(
             response,
-            method="PUT",
-            path=path,
             description="загрузка значений тегов по умолчанию в cspa-impexp",
         )
         return helpers.validate_upload_messages(payload)
@@ -116,7 +115,7 @@ class StandConfigClient:
             description=description,
             params=params,
         )
-        return self._parse_success_response(response, method="GET", path=path, description=description)
+        return self._parse_success_response(response, description=description)
 
     def _send_request(
         self,
@@ -129,31 +128,59 @@ class StandConfigClient:
         json_body: Any = None,
         headers: Optional[Mapping[str, str]] = None,
     ) -> Any:
-        """Отправляет запрос с явным verify=False и обезличенной транспортной ошибкой без URL и тела."""
-        try:
-            return self._session.request(
-                method,
-                url,
-                params=params,
-                json=json_body,
-                headers=headers,
-                timeout=self._timeout_s,
-                verify=False,
-            )
-        except requests.RequestException as error:
-            error_type = type(error).__name__
+        """Отправляет запрос с verify=False, проверяет статус и повторяет временные сбои.
+
+        На каждый запрос максимум HTTP_RETRY_ATTEMPTS попыток с паузой
+        HTTP_RETRY_DELAY_S между ними. Транспортные ошибки и не-2xx, кроме 4xx,
+        повторяются; 4xx возвращается ошибкой сразу. После последней попытки
+        поднимается StandConfigError без URL и тела запроса/ответа.
+        """
+        max_attempts = stand_config_const.HTTP_RETRY_ATTEMPTS
+        for attempt in range(1, max_attempts + 1):
+            error_type: Optional[str] = None
+            try:
+                response = self._session.request(
+                    method,
+                    url,
+                    params=params,
+                    json=json_body,
+                    headers=headers,
+                    timeout=self._timeout_s,
+                    verify=False,
+                )
+            except requests.RequestException as error:
+                error_type = type(error).__name__
+            if error_type is not None:
+                if attempt >= max_attempts:
+                    message = f"{description}: ошибка HTTP-запроса {method} {path} ({error_type}); попыток: {attempt}"
+                    raise StandConfigError(
+                        message,
+                        context={"method": method, "path": path, "reason": error_type},
+                    )
+                time.sleep(stand_config_const.HTTP_RETRY_DELAY_S)
+                continue
+            status_code = response.status_code
+            if HTTP_SUCCESS_STATUS_MIN <= status_code < HTTP_SUCCESS_STATUS_MAX:
+                return response
+            if 400 <= status_code < 500:
+                raise StandConfigError(
+                    f"{description}: сервис вернул HTTP {status_code} на {method} {path}",
+                    context={"method": method, "path": path, "status_code": status_code},
+                )
+            if attempt >= max_attempts:
+                message = f"{description}: сервис вернул HTTP {status_code} на {method} {path}; попыток: {attempt}"
+                raise StandConfigError(
+                    message,
+                    context={"method": method, "path": path, "status_code": status_code},
+                )
+            time.sleep(stand_config_const.HTTP_RETRY_DELAY_S)
         raise StandConfigError(
-            f"{description}: ошибка HTTP-запроса {method} {path} ({error_type})",
-            context={"method": method, "path": path, "reason": error_type},
+            f"{description}: исчерпаны попытки HTTP-запроса {method} {path}",
+            context={"method": method, "path": path},
         )
 
-    def _parse_success_response(self, response: Any, *, method: str, path: str, description: str) -> Any:
-        """Проверяет статус ответа 2xx и декодирует его JSON-тело."""
-        if not HTTP_SUCCESS_STATUS_MIN <= response.status_code < HTTP_SUCCESS_STATUS_MAX:
-            raise StandConfigError(
-                f"{description}: сервис вернул HTTP {response.status_code} на {method} {path}",
-                context={"method": method, "path": path, "status_code": response.status_code},
-            )
+    def _parse_success_response(self, response: Any, *, description: str) -> Any:
+        """Декодирует JSON-тело ответа, полученного после успешной проверки статуса 2xx."""
         return helpers.decode_json_body(response.content, source=description)
 
 
