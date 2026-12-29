@@ -4,31 +4,6 @@
 интеграционные, системные и сценарные тесты на микросервисы
 `hydro-calculation` и `hydro-history-and-model`.
 
-## Структура
-
-```
-hydro-backend-tests/
-├── conftest.py                    общий conftest: конфиг-движок, маркеры, Allure, --case
-├── scripts/                       служебные скрипты запуска
-│   └── run_tests.py               CI-запуск pytest: публикация отчета в TestOps и ссылка на прогон
-├── configs/                       конфиги-варианты проверок (датаклассы, *_CONFIG)
-│   ├── base.py                    BaseCaseConfig, действия, точки контроля
-│   └── <вид>/<алгоритм>.py            integration/hydro_calc, integration/hydro_mod_hist, system
-├── scenarios/                     сценарии тем (действия + проверки, allure-шаги)
-│   ├── runner.py                  общий раннер действий и точек контроля
-│   └── <вид>/<алгоритм>.py            hydro_calc, hydro_mod_hist, system
-├── models/                        доменные модели сообщений и ответов API
-├── constants/                     тайминги, константы стенда (без магических чисел)
-│   ├── stand.py                   словарь стендов, URL сервисов и подстановка по STAND
-│   └── testops.py                 константы публикации отчета в TestOps
-├── utils/                         доменные утилиты (asserts, парсеры)
-├── integr_hydro_calc_tests/       интеграционные тесты hydro-calculation (+ свой conftest)
-├── integr_hydro_mod_hist_tests/   интеграционные тесты hydro-history-and-model (+ conftest)
-├── system_tests/                  системные тесты (связка микросервисов) (+ conftest)
-├── docs/architecture.md           слои, конвенции, маптаблица «кейс → файлы»
-└── .env.example                   шаблон переменных стенда (секреты - GitLab CI variables)
-```
-
 ## Архитектура автоматизации
 
 Слои: клиенты → модели (датаклассы/pydantic) → конфиги/датасеты → сценарии →
@@ -70,16 +45,12 @@ hydro-backend-tests/
 Тестовая джоба `integration_hydro_calc` создаётся в каждом пайплайне (push,
 merge request, тег, ручной Run pipeline, расписание и т.п.), но запускается пока
 только вручную (`when: manual`). При запуске обязательна переменная `STAND`
-(имя стенда, например `dev03`); `DESCRIPTION` (описание прогона) и
+(имя стенда, например `dev-03`); `DESCRIPTION` (описание прогона) и
 `TESTOPS_HOST` (переопределение хоста TestOps) необязательны. 
 
-Словарь стендов - `constants/stand.py`;
-новый стенд добавляется записью в `STAND_HOSTS`. При заданном `STAND` URL
-сервисов (`HYDRO_CALC_URL`, `HYDRO_HIST_URL`, `HMI_BACKEND_URL`,
-`ALARM_SERVICE_URL`, `WS_URL`) подставляются автоматически как
-`https://<сервис>.<хост стенда>`; `WS_URL` - https-базовый URL `hmi-backend`
-(клиент сам переводит схему в wss). Явно заданные значения имеют приоритет и
-не перезаписываются.
+Хост сервиса строится по единой формуле `https://<сервис>.<имя стенда>.scada.local`. 
+При заданном `STAND` URL сервисов (`HYDRO_CALC_URL`, `HYDRO_HIST_URL`, `HMI_BACKEND_URL`, `ALARM_SERVICE_URL`,
+`DATA_MANAGER_URL`, `CSPA_IMPEXP_URL`, `WS_URL`) подставляются автоматически.
 
 После pytest та же джоба упаковывает `allure-results` в `allure-results.tar.gz`
 и публикует архив в TestOps; ссылка на прогон печатается последней строкой
@@ -98,6 +69,19 @@ pytest --case HY-CALC-014 -q                              # все тесты к
 pytest integr_hydro_calc_tests/test_<алгоритм>.py::test_<имя>[suite_name] -q   # один тест
 python -m scripts.run_tests integr_hydro_calc_tests -m integration -q   # как в CI: pytest + TestOps
 ```
+
+## Подготовка стенда перед сессией
+
+Перед первым тестом сессионная фикстура один раз для всех тестов гидроуклона получает
+в TestOps файл дефолтных значений тегов и загружает этот JSON-массив записей значений тегов 
+в `cspa-impexp` (`PUT /tag-value` с `Content-Type: application/json`). Файл
+выбирается в списке вложений по полю `original_filename`; его имя строится из
+имени проекта: `<проект>_tag_values.json` в нижнем регистре. 
+Другие вложения игнорируются; если файла с ожидаемым именем нет или таких файлов несколько, 
+сессия падает до первого теста. 
+Перед загрузкой проверяется наличие проекта `TNSVHYDRO` в `data-manager`
+(`GET /v1/configurator/project`); id проекта берётся из ответа.
+
 
 ## Конфигурация и секреты
 

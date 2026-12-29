@@ -97,7 +97,7 @@ def _wait_dens_time_settle() -> None:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def stabilize_dens_time(env: bool) -> Iterator[None]:
+def stabilize_dens_time(apply_default_tag_values: None) -> Iterator[None]:
     """Стабилизирует время жизни плотности LuRoDistribAlg на сессию и возвращает исходное значение.
 
     Плановый пересчет плотности раз в n секунд не должен перезаписывать
